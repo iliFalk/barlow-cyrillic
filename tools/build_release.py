@@ -8,22 +8,28 @@ from fontTools.pens.qu2cuPen import Qu2CuPen
 from fontTools.pens.recordingPen import DecomposingRecordingPen
 
 SRC = Path("/home/ilja/.hermes/cache/scratch/barlow-cyr-pilot/out_weights")
+SRC_IT = Path("/home/ilja/.hermes/cache/scratch/barlow-cyr-pilot/out_italic")
 DST = Path("/home/ilja/work/barlow-cyrillic")
 VERSION = "1.000"
 
 WEIGHTS = [("Thin", "Thin", 100), ("ExtraLight", "ExtraLight", 200), ("Light", "Light", 300),
            ("Regular", "Regular", 400), ("Medium", "Medium", 500), ("SemiBold", "SemiBold", 600),
            ("Bold", "Bold", 700), ("ExtraBold", "ExtraBold", 800), ("Black", "Black", 900)]
+ITALICS = [("Italic", "Italic"), ("ThinItalic", "Thin Italic"), ("ExtraLightItalic", "ExtraLight Italic"),
+           ("LightItalic", "Light Italic"), ("MediumItalic", "Medium Italic"), ("SemiBoldItalic", "SemiBold Italic"),
+           ("BoldItalic", "Bold Italic"), ("ExtraBoldItalic", "ExtraBold Italic"), ("BlackItalic", "Black Italic")]
 
 
-def set_names(font, style):
+def set_names(font, style, name_style=None, ps_style=None):
     name = font["name"]
     family = "Barlow Semi Condensed Cyrillic"
-    full = f"{family} {style}"
-    ps = f"BarlowSemiCondensedCyrillic-{style}"
+    name_style = name_style or style
+    ps_style = ps_style or style
+    full = f"{family} {name_style}"
+    ps = f"BarlowSemiCondensedCyrillic-{ps_style}"
     values = {
-        1: family, 2: style, 3: f"{VERSION};TRBY;{ps}", 4: full,
-        5: f"Version {VERSION}", 6: ps, 16: family, 17: style,
+        1: family, 2: name_style, 3: f"{VERSION};TRBY;{ps}", 4: full,
+        5: f"Version {VERSION}", 6: ps, 16: family, 17: name_style,
     }
     # keep copyright (0), designer, license, vendor from the parent
     for name_id, val in values.items():
@@ -87,10 +93,11 @@ def main():
             shutil.rmtree(dpath)
         dpath.mkdir(parents=True)
 
-    for style, _, _ in WEIGHTS:
-        src_path = SRC / f"BarlowSemiCondensedCyrillic-{style}.ttf"
+    jobs = [(style, style, None) for style, _, _ in WEIGHTS] + [(it, ns, SRC_IT) for it, ns in ITALICS]
+    for style, name_style, src_dir in jobs:
+        src_path = (src_dir or SRC) / f"BarlowSemiCondensedCyrillic-{style}.ttf"
         f = TTFont(src_path)
-        set_names(f, style)
+        set_names(f, style, name_style=name_style, ps_style=style)
         stem = f"BarlowSemiCondensedCyrillic-{style}"
         ttf_out = DST / "fonts/ttf" / f"{stem}.ttf"
         f.save(ttf_out)
