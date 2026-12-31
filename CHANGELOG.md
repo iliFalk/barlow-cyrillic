@@ -14,6 +14,8 @@
 - Issue #5 closed.
 - Normal and Condensed widths: Barlow Cyrillic and Barlow Condensed Cyrillic families, upright and italic, all nine weights.
 - Issue #6 closed.
+- UFO3 sources for all 54 styles (`sources/ufo/*.ufoz`), generated from the release TTFs.
+- Issue #7 closed (UFO only; EOT/GX skipped by decision).
 
 ## 1.0 — 2026-12-31
 

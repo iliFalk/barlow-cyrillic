@@ -14,8 +14,9 @@ open specimen-text.html
 ## Contents
 
 - `fonts/ttf/`, `fonts/otf/`, `fonts/woff/`, `fonts/woff2/` — `BarlowCyrillic-*`, `BarlowSemiCondensedCyrillic-*`, `BarlowCondensedCyrillic-*`; styles Thin–Black and `Italic`/`ThinItalic`–`BlackItalic` (54 styles × 4 formats).
-- `tools/build_cyrillic.py` — the builder (Python, fontTools + skia-pathops, Python 3.14 venv); `tools/make_synth_plex.py` — Plex 800/900 donor synthesis; `tools/build_italic.py` — italic family from Barlow Italic; `tools/build_release.py` — formats, naming, autohinting.
-- `specimen.html`, `specimen-text.html`, `specimen-extended.html`, `specimen-kerning.html`, `specimen-weights.html`, `specimen-italic.html`, `specimen-widths.html` — specimens: compare, pangram, extended Cyrillic, kerning, weights, italics, three widths.
+- `tools/build_cyrillic.py` — the builder (Python, fontTools + skia-pathops, Python 3.14 venv); `tools/make_synth_plex.py` — Plex 800/900 donor synthesis; `tools/build_italic.py` — italic family from Barlow Italic; `tools/build_release.py` — formats, naming, autohinting; `tools/ttf_to_ufo.py` — UFO3 export.
+- `specimen.html`, `specimen-text.html`, `specimen-extended.html`, `specimen-kerning.html`, `specimen-weights.html`, `specimen-italic.html`, `specimen-widths.html` — specimens.
+- `sources/ufo/*.ufoz` — 54 UFO3 sources (one per style), zipped; `sources/README.md` notes scope.
 - `OFL.txt` (Barlow), `OFL-IBM-Plex-Sans-Condensed.txt` — parent licences.
 
 ## How the Cyrillic is built
@@ -62,5 +63,4 @@ The family is renamed; Barlow's OFL has no Reserved Font Name. Derivative licenc
 - Semi Condensed width only; Barlow also ships normal and Condensed widths.
 - Cyrillic kerning: a new PairPos lookup adds Cyrillic pairs derived from the parent's Latin kern by side profiles; shared Latin pairs keep parent values (upright 1235–1287 pairs; italic 539–638).
 - 21 letters are Plex outlines (list above): width, weight and height match, drawing does not. At 800/900 the Plex part is Bold thickened by 30/55 units; 100–300 use native Plex Thin/ExtraLight/Light.
-- No design sources (UFO/Glyphs); only the build script and the parent binaries are included.
-- No EOT and no variable GX fonts (Barlow's repo has both).
+- Sources are generated UFO3 `.ufoz` files, not master sources; no Glyphs source, EOT or variable GX build.

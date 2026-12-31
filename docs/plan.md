@@ -8,4 +8,4 @@ What is missing against the Barlow distribution, in the order agreed with Ilja. 
 4. [done] Italics for every weight.
 5. Hinting for the added Cyrillic glyphs.
 6. [done] Normal and Condensed widths.
-7. Design sources (UFO/Glyphs) and legacy EOT / variable GX builds.
+7. [done] UFO3 sources for all 54 styles (EOT/GX skipped by decision).
