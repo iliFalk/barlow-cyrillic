@@ -1,0 +1,588 @@
+"""Barlow Semi Condensed Cyrillic — v3 pilot (parts from Barlow Latin letters).
+
+Straight Cyrillic letters are built from Barlow's own stems, bars and bowls
+(H, T, b, C, K, 3). Diamond letters keep mirrored Barlow forms (N -> И, R -> Я);
+the rest of the Cyrillic set comes from IBM Plex Sans Condensed, scaled to the
+Barlow metric and offset to the Barlow stem width.
+"""
+import sys
+import pathops
+from fontTools.ttLib import TTFont
+from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.pens.transformPen import TransformPen
+from fontTools.pens.reverseContourPen import ReverseContourPen
+from fontTools.pens.recordingPen import DecomposingRecordingPen
+
+CYR_RANGES = [(0x0301, 0x0301), (0x0400, 0x045F), (0x0490, 0x0491), (0x04B0, 0x04B1), (0x2116, 0x2116)]
+
+DIRECT = {
+    0x0410: "A", 0x0412: "B", 0x0415: "E", 0x041A: "K", 0x041C: "M", 0x041D: "H",
+    0x041E: "O", 0x0420: "P", 0x0421: "C", 0x0422: "T", 0x0423: "Y", 0x0425: "X",
+    0x0430: "a", 0x0435: "e", 0x043E: "o", 0x0440: "p", 0x0441: "c", 0x0443: "y", 0x0445: "x",
+}
+DIRECT_CP = {0x0401: 0x00CB, 0x0451: 0x00EB}
+DIRECT_CHAR = {0x0417: "3"}  # Cyrillic З = Barlow digit 3
+
+# code points built from Barlow parts below
+BUILT_CAPS = "ГПШЩЦЬЪЫБЭЖЮ"
+BUILT_LOWER = "гпшщцьъыэюжф"
+BUILT = {0x0418, 0x0419, 0x042F} | {ord(c) for c in BUILT_CAPS + BUILT_LOWER}
+
+
+def in_ranges(cp):
+    return any(a <= cp <= b for a, b in CYR_RANGES)
+
+
+def rect(x0, y0, x1, y1):
+    p = pathops.Path()
+    pen = p.getPen()
+    pen.moveTo((x0, y0))
+    pen.lineTo((x1, y0))
+    pen.lineTo((x1, y1))
+    pen.lineTo((x0, y1))
+    pen.closePath()
+    return p
+
+
+def xf(path, m):
+    out = pathops.Path()
+    path.draw(TransformPen(out.getPen(), m))
+    return out
+
+
+def mirror(path, axis_x):
+    """Mirror about x = axis_x and restore the winding so the shape stays filled."""
+    out = xf(path, (-1, 0, 0, 1, 2 * axis_x, 0))
+    out.reverse()
+    return out
+
+
+def uni(*paths):
+    out = pathops.Path()
+    pathops.union(list(paths), out.getPen())
+    return out
+
+
+def diff(a, b):
+    out = pathops.Path()
+    pathops.difference([a], [b], out.getPen())
+    return out
+
+
+def fit_bbox(path, x0, y0, x1, y1):
+    bx0, by0, bx1, by1 = path.bounds
+    sx = (x1 - x0) / (bx1 - bx0) if bx1 > bx0 else 1
+    sy = (y1 - y0) / (by1 - by0) if by1 > by0 else 1
+    return xf(path, (sx, 0, 0, sy, x0 - sx * bx0, y0 - sy * by0))
+
+
+def fit_x(path, x0, x1):
+    bx0, _, bx1, _ = path.bounds
+    sx = (x1 - x0) / (bx1 - bx0) if bx1 > bx0 else 1
+    return xf(path, (sx, 0, 0, 1, x0 - sx * bx0, 0))
+
+
+
+
+K_CURVE = 0.5523
+
+
+def d_bowl(x_left, y_bot, x_right, y_top, wall_t, wall_b, wall_r, hole_left):
+    """Cyrillic D-shaped bowl: flat top/bottom from the stem, rounded right side, D-shaped counter."""
+    w = x_right - x_left
+    h = y_top - y_bot
+    rx = max(8, min(round(0.53 * 1.24 * w), round(0.60 * h)))
+    ry = max(8, min(round(0.27 * 1.24 * h), round(0.44 * h)))
+
+    def outline(x0, x1, yb, yt, rxx, ryy):
+        import math
+        p = pathops.Path()
+        pen = p.getPen()
+        pen.moveTo((x0, yt))
+        pen.lineTo((x1 - rxx, yt))
+        steps = 16
+        for i in range(1, steps + 1):
+            a = 0.5 * math.pi * i / steps
+            pen.lineTo((x1 - rxx + rxx * math.sin(a), yt - ryy + ryy * math.cos(a)))
+        pen.lineTo((x1, yb + ryy))
+        for i in range(1, steps + 1):
+            a = 0.5 * math.pi * i / steps
+            pen.lineTo((x1 - rxx + rxx * math.cos(a), yb + ryy - ryy * math.sin(a)))
+        pen.lineTo((x0, yb))
+        pen.closePath()
+        return p
+
+    outer = outline(x_left, x_right, y_bot, y_top, rx, ry)
+    hx0 = hole_left
+    hx1 = x_right - wall_r
+    hyb = y_bot + wall_b
+    hyt = y_top - wall_t
+    hw = hx1 - hx0
+    hh = hyt - hyb
+    if hw < 20 or hh < 20:
+        return outer
+    irx = max(8, min(rx - wall_r, hw // 2 - 1))
+    iry = max(8, min(ry - wall_t, hh // 2 - 1))
+    hole = outline(hx0, hx1, hyb, hyt, irx, iry)
+    return diff(outer, hole)
+
+
+def hook(x_edge, depth, t, r, curl):
+    """Descender tail: vertical stroke from y=0 down to -depth, turning inward at the bottom.
+
+    curl = -1 turns left (outer edge x_edge is the right edge);
+    curl = +1 turns right (outer edge x_edge is the left edge).
+    """
+    t = min(t, 0.7 * depth)
+    r = max(r, t / 2 + 6)
+    r = min(r, depth - t / 2 - 6)
+    r = max(r, t / 2 + 1)
+    r_out = r + t / 2
+    r_in = r - t / 2
+    cy = -depth + r_out
+    x_c = x_edge - t / 2 if curl < 0 else x_edge + t / 2
+    cx = x_c - r if curl < 0 else x_c + r
+    steps = 14
+    pts = []
+    if curl < 0:
+        pts.append((x_edge, 0))
+        pts.append((x_edge, cy))
+        for i in range(1, steps + 1):
+            a = -0.5 * 3.141592653589793 * i / steps
+            pts.append((cx + r_out * __import__("math").cos(a), cy + r_out * __import__("math").sin(a)))
+        for i in range(steps - 1, -1, -1):
+            a = -0.5 * 3.141592653589793 * i / steps
+            pts.append((cx + r_in * __import__("math").cos(a), cy + r_in * __import__("math").sin(a)))
+        pts.append((x_edge - t, 0))
+    else:
+        pts.append((x_edge, 0))
+        pts.append((x_edge, cy))
+        for i in range(1, steps + 1):
+            a = 3.141592653589793 + 0.5 * 3.141592653589793 * i / steps
+            pts.append((cx + r_out * __import__("math").cos(a), cy + r_out * __import__("math").sin(a)))
+        for i in range(steps - 1, -1, -1):
+            a = 3.141592653589793 + 0.5 * 3.141592653589793 * i / steps
+            pts.append((cx + r_in * __import__("math").cos(a), cy + r_in * __import__("math").sin(a)))
+        pts.append((x_edge + t, 0))
+    p = pathops.Path()
+    pen = p.getPen()
+    pen.moveTo(pts[0])
+    for q in pts[1:]:
+        pen.lineTo(q)
+    pen.closePath()
+    return p
+
+
+def set_name(font, name_id, value):
+    font["name"].setName(value, name_id, 3, 1, 0x409)
+    font["name"].removeNames(nameID=name_id, platformID=1)
+
+
+def main():
+    barlow_path, donor_path, out_path, style = sys.argv[1:5]
+    font = TTFont(barlow_path)
+    donor = TTFont(donor_path)
+    bcm, dcm = font.getBestCmap(), donor.getBestCmap()
+    fglyf, gorder = font["glyf"], list(font.getGlyphOrder())
+    hmtx = font["hmtx"]
+    dglyphset = donor.getGlyphSet()
+    bgs = font.getGlyphSet()
+
+    def bpath(name):
+        rec = DecomposingRecordingPen(bgs)
+        bgs[name].draw(rec)
+        p = pathops.Path()
+        rec.replay(p.getPen())
+        return p
+
+    def dpath(dname, sx, sy):
+        rec = DecomposingRecordingPen(dglyphset)
+        dglyphset[dname].draw(rec)
+        p = pathops.Path()
+        rec.replay(TransformPen(p.getPen(), (sx, 0, 0, sy, 0, 0)))
+        return p
+
+    def bbox_of(path):
+        return path.bounds
+
+    def adv_mean(chars):
+        vals = []
+        for ch in chars:
+            g = bcm.get(ord(ch))
+            if g:
+                vals.append(hmtx[g][0])
+        return sum(vals) / len(vals)
+
+    sl = adv_mean("abcdefghijklmnopqrstuvwxyz") / (
+        sum(donor["hmtx"][dcm[ord(c)]][0] for c in "abcdefghijklmnopqrstuvwxyz") / 26)
+    sf = adv_mean("ABCDEFGHIJKLMNOPQRSTUVWXYZ") / (
+        sum(donor["hmtx"][dcm[ord(ch)]][0] for ch in "ABCDEFGHIJKLMNOPQRSTUVWXYZ") / 26)
+    sy = font["OS/2"].sCapHeight / donor["OS/2"].sCapHeight
+    C = int(font["OS/2"].sCapHeight)
+    X = int(fglyf[bcm[ord("o")]].yMax)
+
+    def stems(gname):
+        g = fglyf[gname]
+        coords, ends, flags = g.getCoordinates(fglyf)
+        xs = set()
+        start = 0
+        for e in ends:
+            cont = coords[start:e + 1]
+            start = e + 1
+            n = len(cont)
+            for i in range(n):
+                x1, y1 = cont[i]
+                x2, y2 = cont[(i + 1) % n]
+                if x1 == x2 and abs(y2 - y1) > 150:
+                    xs.add(round(x1))
+        return sorted(xs)
+
+    hs = stems(bcm[ord("H")])
+    sw = hs[1] - hs[0]
+    # horizontal bar thickness from T
+    tg = fglyf[bcm[ord("T")]]
+    coords, ends, flags = tg.getCoordinates(fglyf)
+    ys = set()
+    start = 0
+    for e in ends:
+        cont = coords[start:e + 1]
+        start = e + 1
+        n = len(cont)
+        for i in range(n):
+            x1, y1 = cont[i]
+            x2, y2 = cont[(i + 1) % n]
+            if y1 == y2 and abs(x2 - x1) > 150:
+                ys.add(round(y1))
+    hb = C - min(ys)
+    dec = round(150 * sy)
+    desc_l = round(140 * sy)
+    print(f"{style}: C={C} X={X} sw={sw} hb={hb} sl={sl:.4f} sf={sf:.4f} sy={sy:.4f}")
+
+    # ---- direct mappings ------------------------------------------------
+    for cp, ch in DIRECT.items():
+        gname = bcm[ord(ch)]
+        for t in font["cmap"].tables:
+            if t.isUnicode():
+                t.cmap[cp] = gname
+    for cp, src in DIRECT_CP.items():
+        gname = bcm[src]
+        for t in font["cmap"].tables:
+            if t.isUnicode():
+                t.cmap[cp] = gname
+    for cp, ch in DIRECT_CHAR.items():
+        gname = bcm[ord(ch)]
+        for t in font["cmap"].tables:
+            if t.isUnicode():
+                t.cmap[cp] = gname
+
+    added = []
+
+    def add_path_glyph(gname, path, adv):
+        pen = TTGlyphPen(None)
+        path.draw(pen)
+        glyph = pen.glyph()
+        glyph.recalcBounds(fglyf)
+        fglyf[gname] = glyph
+        hmtx[gname] = (round(adv), glyph.xMin)
+        gorder.append(gname)
+        added.append(gname)
+        if gname.startswith("uni"):
+            cp = int(gname[3:], 16)
+            for t in font["cmap"].tables:
+                if t.isUnicode():
+                    t.cmap[cp] = gname
+
+    # Barlow bowls
+    b_full = bpath(bcm[ord("b")])
+    b_clip = diff(b_full, rect(-500, X + 1, 2000, 2000))          # lowercase ь (stem + bowl to X)
+    bx0 = bbox_of(b_full)[0]
+    b_bowl = diff(b_clip, rect(bx0 - 50, -100, bx0 + sw, X + 10))  # bowl only, starts at stem edge
+    bx = bbox_of(b_bowl)
+    # C and K, k
+    C_path = bpath(bcm[ord("C")])
+    c_path = bpath(bcm[ord("c")])
+    K_path = bpath(bcm[ord("K")])
+    O_path = bpath(bcm[ord("O")])
+    o_path = bpath(bcm[ord("o")])
+
+    BOWL_TOP_CAP = round(418 * sy)
+    BOWL_TOP_LOW = round(331 * sy)
+    BOWL_BOT = 0
+
+    def make_bowl(stem_x, x_right, y_top):
+        return d_bowl(stem_x + sw - 2, BOWL_BOT, x_right, y_top, hb, hb, sw, stem_x + sw)
+
+    def with_bowl(stem_x, x_right, adv, bowl_top):
+        """stem from baseline to C, Cyrillic D-bowl."""
+        stem = rect(stem_x, 0, stem_x + sw, C)
+        return uni(stem, make_bowl(stem_x, x_right, bowl_top)), adv
+
+    def g_lower_with_bowl(x0, x_right, adv):
+        stem = rect(x0, 0, x0 + sw, X)
+        return uni(stem, make_bowl(x0, x_right, BOWL_TOP_LOW)), adv
+
+    def donor_geo(ch, is_lower):
+        g = donor["glyf"][dcm[ord(ch)]]
+        a = donor["hmtx"][dcm[ord(ch)]][0]
+        sx = sl if is_lower else sf
+        return (round(a * sx), round(g.xMin * sx), round(g.xMax * sx),
+                round(g.yMin * sy), round(g.yMax * sy))
+
+    def donor_leg_width(ch):
+        g = donor["glyf"][dcm[ord(ch)]]
+        coords, ends, flags = g.getCoordinates(donor["glyf"])
+        xs = sorted(set(int(x) for x, y in coords if y <= -130))
+        return xs[1] - xs[0]
+
+    def donor_bar_height(ch):
+        g = donor["glyf"][dcm[ord(ch)]]
+        coords, ends, flags = g.getCoordinates(donor["glyf"])
+        start = ends[0] + 1
+        ys = [int(p[1]) for p in coords[start:ends[1] + 1]]
+        return min(ys)
+
+    LEGW_CAP = round(donor_leg_width("Д") * sf)
+    LEGW_LOW = round(donor_leg_width("д") * sl)
+    BAR_CAP = round(donor_bar_height("Д") * sy)
+    BAR_LOW = round(donor_bar_height("д") * sy)
+    _ba, _bx0, _bx1, _, _ = donor_geo("Б", False)
+    BOWL_W_CAP = _bx1 - (_bx0 + sw - 2)
+    _la, _lx0, _lx1, _, _ = donor_geo("ь", True)
+    BOWL_W_LOW = _lx1 - (_lx0 + sw - 2)
+
+    # ---- built capitals --------------------------------------------------
+    # Г
+    a, x0, x1, _, _ = donor_geo("Г", False)
+    add_path_glyph("uni0413", uni(rect(x0, 0, x0 + sw, C), rect(x0, C - hb, x1, C)), a)
+    # П
+    a, x0, x1, _, _ = donor_geo("П", False)
+    add_path_glyph("uni041F", uni(rect(x0, 0, x0 + sw, C), rect(x1 - sw, 0, x1, C),
+                                  rect(x0, C - hb, x1, C)), a)
+    # Ш
+    a, x0, x1, _, _ = donor_geo("Ш", False)
+    xm = (x0 + x1) // 2
+    add_path_glyph("uni0428", uni(rect(x0, 0, x0 + sw, C), rect(xm - sw // 2, 0, xm + sw // 2, C),
+                                  rect(x1 - sw, 0, x1, C), rect(x0, 0, x1, hb)), a)
+    # Щ: three stems, bottom bar overhangs right, tail hangs from the overhang
+    a, _, x1, _, _ = donor_geo("Щ", False)
+    x0 = round(83 * sf); rs = round(783 * sf); over = round(871 * sf); tl = round(798 * sf)
+    xm = (x0 + rs) // 2
+    tw = LEGW_CAP
+    add_path_glyph("uni0429", uni(rect(x0, 0, x0 + sw, C), rect(xm - sw // 2, 0, xm + sw // 2, C),
+                                  rect(rs - sw, 0, rs, C), rect(x0, 0, over, hb),
+                                  rect(over - tw, -dec, over, 0)), a)
+    # Ц: two stems, bottom bar overhangs right, tail hangs from the overhang
+    a, _, x1, _, _ = donor_geo("Ц", False)
+    x0 = round(83 * sf); rs = round(542 * sf); over = round(630 * sf); tl = round(557 * sf)
+    tw = LEGW_CAP
+    add_path_glyph("uni0426", uni(rect(x0, 0, x0 + sw, C), rect(rs - sw, 0, rs, C),
+                                  rect(x0, 0, over, hb), rect(over - tw, -dec, over, 0)), a)
+    # Ь
+    a, x0, x1, _, _ = donor_geo("Ь", False)
+    p, _ = with_bowl(x0, x0 + sw - 2 + BOWL_W_CAP, a, BOWL_TOP_CAP)
+    add_path_glyph("uni042C", p, a)
+    # Ъ
+    a, x0, x1, _, _ = donor_geo("Ъ", False)
+    stem_x = round(188 * sf)
+    stem = rect(stem_x, 0, stem_x + sw, C)
+    bowl = make_bowl(stem_x, stem_x + sw - 2 + BOWL_W_CAP, BOWL_TOP_CAP)
+    topbar = rect(x0, C - hb, stem_x + sw, C)
+    add_path_glyph("uni042A", uni(stem, bowl, topbar), a)
+    # Ы
+    a, x0, x1, _, _ = donor_geo("Ы", False)
+    left, _ = with_bowl(x0, x0 + sw - 2 + BOWL_W_CAP, a, BOWL_TOP_CAP)
+    right_stem = rect(x1 - sw, 0, x1, C)
+    add_path_glyph("uni042B", uni(left, right_stem), a)
+    # Б
+    a, x0, x1, _, _ = donor_geo("Б", False)
+    stem = rect(x0, 0, x0 + sw, C)
+    bowl = make_bowl(x0, x1, BOWL_TOP_CAP)
+    bar = rect(x0, C - hb, round(471 * sf), C)
+    add_path_glyph("uni0411", uni(stem, bowl, bar), a)
+    # Э = mirrored C + middle bar
+    a, x0, x1, y0, y1 = donor_geo("Э", False)
+    cb = bbox_of(C_path); mC = fit_bbox(mirror(C_path, (cb[0] + cb[2]) / 2), x0, y0, x1, y1)
+    mC.reverse()  # match rect() winding before the union
+    byc = round(353 * sy)
+    bar = rect(round(x0 + (x1 - x0) * 0.32), byc - BAR_CAP // 2, x1 - round(0.30 * sw), byc - BAR_CAP // 2 + BAR_CAP)
+    add_path_glyph("uni042D", uni(mC, bar), a)
+    # Ю
+    a, x0, x1, y0, y1 = donor_geo("Ю", False)
+    stem = rect(x0, 0, x0 + sw, C)
+    byc = round(353 * sy)
+    bar = rect(x0 + sw, byc - BAR_CAP // 2, round(309 * sf), byc - BAR_CAP // 2 + BAR_CAP)
+    oo = fit_bbox(O_path, round(309 * sf), y0, x1, y1)
+    add_path_glyph("uni042E", uni(stem, bar, oo), a)
+    # Ж = K + mirrored K sharing the stem
+    a, x0, x1, _, _ = donor_geo("Ж", False)
+    Kx = bbox_of(K_path)
+    kx0 = Kx[0]
+    stem_c = kx0 + sw / 2
+    mK = mirror(K_path, stem_c)
+    zh = uni(K_path, mK)
+    zh = fit_bbox(zh, x0, 0, x1, C)
+    add_path_glyph("uni0416", zh, a)
+
+    # ж: Barlow k without the ascender, plus its mirror, sharing the stem
+    a, x0, x1, y0, y1 = donor_geo("ж", True)
+    k_full = bpath(bcm[ord("k")])
+    k_crop = diff(k_full, rect(-500, X + 1, 2000, 2000))
+    ksx0 = bbox_of(k_full)[0]
+    zh_low = uni(k_crop, mirror(k_crop, ksx0 + sw / 2))
+    zh_low = fit_bbox(zh_low, x0, y0, x1, y1)
+    add_path_glyph("uni0436", zh_low, a)
+
+    # ---- И, Й, Я ---------------------------------------------------------
+    n_adv = hmtx[bcm[ord("N")]][0]
+    N_path = bpath(bcm[ord("N")])
+    a_i, ix0, ix1, _, _ = donor_geo("И", False)
+    ig = fit_bbox(mirror(N_path, n_adv / 2), ix0, 0, ix1, C)
+    add_path_glyph("uni0418", ig, a_i)
+    # breve from donor
+    d_ig = dcm[0x0419]
+    breve_draw = None
+    bg = None
+    for comp in donor["glyf"][d_ig].components:
+        if "breve" in comp.glyphName:
+            gname_b = comp.glyphName
+            breve_draw = donor.getGlyphSet()[gname_b].draw
+            bg = donor["glyf"][gname_b]
+            break
+    if breve_draw is None:
+        raise SystemExit("breve not found")
+    rec = DecomposingRecordingPen(dglyphset)
+    breve_draw(rec)
+    breve = pathops.Path()
+    rec.replay(TransformPen(breve.getPen(), (sl, 0, 0, sy, 0, 0)))
+    bb = bbox_of(breve)
+    breve = xf(breve, (1, 0, 0, 1, (ix0 + ix1) / 2 - (bb[0] + bb[2]) / 2, 0))
+    add_path_glyph("uni0419", uni(ig, breve), a_i)
+    # Я = mirrored R
+    R_path = bpath(bcm[ord("R")])
+    r_adv = hmtx[bcm[ord("R")]][0]
+    a_ya, yx0, yx1, _, _ = donor_geo("Я", False)
+    ya = fit_bbox(mirror(R_path, r_adv / 2), yx0, 0, yx1, C)
+    add_path_glyph("uni042F", ya, a_ya)
+
+    # ---- built lowercase -------------------------------------------------
+    # г
+    a, x0, x1, _, _ = donor_geo("г", True)
+    add_path_glyph("uni0433", uni(rect(x0, 0, x0 + sw, X), rect(x0, X - hb, x1, X)), a)
+    # п
+    a, x0, x1, _, _ = donor_geo("п", True)
+    add_path_glyph("uni043F", uni(rect(x0, 0, x0 + sw, X), rect(x1 - sw, 0, x1, X),
+                                  rect(x0, X - hb, x1, X)), a)
+    # ш
+    a, x0, x1, _, _ = donor_geo("ш", True)
+    xm = (x0 + x1) // 2
+    add_path_glyph("uni0448", uni(rect(x0, 0, x0 + sw, X), rect(xm - sw // 2, 0, xm + sw // 2, X),
+                                  rect(x1 - sw, 0, x1, X), rect(x0, 0, x1, hb)), a)
+    # ц: two stems, bottom bar overhangs right, tail hangs from the overhang
+    a, x0, _, _, _ = donor_geo("ц", True)
+    rs = round(442 * sl); over = round(520 * sl); tl = round(449 * sl)
+    tw = LEGW_LOW
+    add_path_glyph("uni0446", uni(rect(x0, 0, x0 + sw, X), rect(rs - sw, 0, rs, X),
+                                  rect(x0, 0, over, hb), rect(over - tw, -desc_l, over, 0)), a)
+    # щ
+    a, x0, _, _, _ = donor_geo("щ", True)
+    rs = round(644 * sl); over = round(722 * sl); tl = round(651 * sl)
+    xm = (x0 + rs) // 2
+    tw = LEGW_LOW
+    add_path_glyph("uni0449", uni(rect(x0, 0, x0 + sw, X), rect(xm - sw // 2, 0, xm + sw // 2, X),
+                                  rect(rs - sw, 0, rs, X), rect(x0, 0, over, hb),
+                                  rect(over - tw, -desc_l, over, 0)), a)
+    # ь — Barlow b bowl at the Cyrillic bowl height, stem to x-height
+    a, x0, x1, _, _ = donor_geo("ь", True)
+    stem = rect(x0, 0, x0 + sw, X)
+    add_path_glyph("uni044C", uni(stem, make_bowl(x0, x0 + sw - 2 + BOWL_W_LOW, BOWL_TOP_LOW)), a)
+    # ъ
+    a, x0, x1, _, _ = donor_geo("ъ", True)
+    stem_x = round(152 * sl)
+    stem = rect(stem_x, 0, stem_x + sw, X)
+    bowl = make_bowl(stem_x, stem_x + sw - 2 + BOWL_W_LOW, BOWL_TOP_LOW)
+    topbar = rect(x0, X - hb, stem_x + sw, X)
+    add_path_glyph("uni044A", uni(stem, bowl, topbar), a)
+    # ы
+    a, x0, x1, _, _ = donor_geo("ы", True)
+    left, _ = g_lower_with_bowl(x0, x0 + sw - 2 + BOWL_W_LOW, a)
+    right_stem = rect(x1 - sw, 0, x1, X)
+    add_path_glyph("uni044B", uni(left, right_stem), a)
+    # э
+    a, x0, x1, y0, y1 = donor_geo("э", True)
+    cb2 = bbox_of(c_path); mc = fit_bbox(mirror(c_path, (cb2[0] + cb2[2]) / 2), x0, y0, x1, y1)
+    mc.reverse()  # match rect() winding before the union
+    byc = round(260 * sy)
+    bar = rect(round(x0 + (x1 - x0) * 0.32), byc - BAR_LOW // 2, x1 - round(0.30 * sw), byc - BAR_LOW // 2 + BAR_LOW)
+    add_path_glyph("uni044D", uni(mc, bar), a)
+    # ю
+    a, x0, x1, y0, y1 = donor_geo("ю", True)
+    stem = rect(x0, 0, x0 + sw, X)
+    byc = round(265 * sy)
+    bar = rect(x0 + sw, byc - BAR_LOW // 2, round(255 * sl), byc - BAR_LOW // 2 + BAR_LOW)
+    oo = fit_bbox(o_path, round(255 * sl), y0, x1, y1)
+    add_path_glyph("uni044E", uni(stem, bar, oo), a)
+
+    # ф: two Cyrillic D-bowls on the stem, flat joins like Ф
+    a, x0, x1, y0, y1 = donor_geo("ф", True)
+    fcx = (x0 + x1) // 2
+    stem_x0 = fcx - sw // 2
+    stem_x1 = stem_x0 + sw
+    fy_bot = round(-12 * sy)
+    fy_top = round(527 * sy)
+    stem = rect(stem_x0, round(-200 * sy), stem_x1, round(710 * sy))
+    rb = d_bowl(stem_x1 - 2, fy_bot, x1, fy_top, hb, hb, sw, stem_x1)
+    wl = (stem_x0 + 2) - x0
+    lb = mirror(d_bowl(0, fy_bot, wl, fy_top, hb, hb, sw, 0), wl / 2)
+    lb = xf(lb, (1, 0, 0, 1, x0, 0))
+    add_path_glyph("uni0444", uni(stem, rb, lb), a)
+
+    # ---- remaining Cyrillic from donor ----------------------------------
+    for cp in sorted(dcm):
+        if not in_ranges(cp) or cp in DIRECT or cp in DIRECT_CP or cp in DIRECT_CHAR or cp in BUILT or cp in bcm:
+            continue
+        dname = dcm[cp]
+        gname = f"uni{cp:04X}"
+        if gname in gorder:
+            continue
+        is_lower = 0x0430 <= cp <= 0x044F or cp == 0x0451
+        sx = sl if is_lower else sf
+        p = dpath(dname, sx, sy)
+        pen = TTGlyphPen(None)
+        p.draw(pen)
+        glyph = pen.glyph()
+        glyph.recalcBounds(fglyf)
+        fglyf[gname] = glyph
+        adv = round(donor["hmtx"][dname][0] * sx)
+        hmtx[gname] = (adv, glyph.xMin)
+        gorder.append(gname)
+        added.append(gname)
+        for t in font["cmap"].tables:
+            if t.isUnicode():
+                t.cmap[cp] = gname
+
+    font.setGlyphOrder(gorder)
+    fglyf.glyphOrder = gorder
+    font["maxp"].numGlyphs = len(gorder)
+    font["hhea"].numberOfHMetrics = len(hmtx.metrics)
+
+    family = "Barlow Semi Condensed Cyrillic"
+    set_name(font, 1, family)
+    set_name(font, 2, style)
+    set_name(font, 4, f"{family} {style}")
+    set_name(font, 6, f"BarlowSemiCondensedCyrillic-{style}")
+    set_name(font, 16, family)
+    set_name(font, 17, style)
+    set_name(font, 10,
+             "Pilot v3. Cyrillic built from Barlow Latin parts (stems, bars, bowls, mirrored N/R/K, digit 3) "
+             "and from IBM Plex Sans Condensed (SIL OFL 1.1) for the remaining letters, scaled to the "
+             "Barlow metric and stem. Both fonts SIL OFL 1.1.")
+
+    font.save(out_path)
+    print("saved", out_path, "added", len(added))
+    w2 = TTFont(out_path)
+    w2.flavor = "woff2"
+    w2.save(out_path.replace(".ttf", ".woff2"))
+
+
+if __name__ == "__main__":
+    main()
