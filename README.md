@@ -1,11 +1,11 @@
-# Barlow Semi Condensed Cyrillic
+# Barlow Cyrillic
 
-Cyrillic extension of Barlow Semi Condensed in TTF, OTF, WOFF and WOFF2.
+Cyrillic extension of Barlow in three widths, upright and italic (TTF, OTF, WOFF, WOFF2).
 
 - **What it does:** Adds a Cyrillic set to Barlow in three widths (Barlow, Semi Condensed, Condensed) at all nine weights, 100–900, upright and italic.
 - **What it is:** A derivative font family under SIL OFL 1.1, with the build scripts and specimens.
-- **What it needs:** The parent Barlow Semi Condensed and IBM Plex Sans Condensed binaries for a rebuild.
-- **How to start:** open `specimen-text.html` in a browser, or install `fonts/ttf/BarlowSemiCondensedCyrillic-Regular.ttf`.
+- **What it needs:** The parent Barlow (three widths) and IBM Plex Sans binaries for a rebuild.
+- **How to start:** open `specimen-widths.html` in a browser, or install `fonts/ttf/BarlowCyrillic-Regular.ttf`.
 
 ```
 open specimen-text.html

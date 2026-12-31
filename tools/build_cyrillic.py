@@ -233,12 +233,14 @@ def _unwrap_pos(st):
 
 
 def _kern_value(font, g1name, g2name):
-    """Existing parent kern between two glyph names, or None when no rule covers the pair."""
+    """Total parent kern between two glyph names, or None when no lookup covers the pair."""
     gpos = font["GPOS"].table
     kern_lookups = set()
     for fr in gpos.FeatureList.FeatureRecord:
         if fr.FeatureTag == "kern":
             kern_lookups.update(fr.Feature.LookupListIndex)
+    total = 0
+    covered = False
     for li in sorted(kern_lookups):
         lk = gpos.LookupList.Lookup[li]
         if lk.LookupType not in (2, 9):
@@ -254,22 +256,20 @@ def _kern_value(font, g1name, g2name):
                 ps = st.PairSet[cov.index(g1name)]
                 for rec in ps.PairValueRecord:
                     if rec.SecondGlyph == g2name:
+                        covered = True
                         if rec.Value1 is not None and hasattr(rec.Value1, "XAdvance"):
-                            return rec.Value1.XAdvance
-                        return 0
+                            total += rec.Value1.XAdvance
             elif st.Format == 2:
                 if g1name not in st.Coverage.glyphs:
                     continue
-                c2 = st.ClassDef2.classDefs
-                if g2name not in c2:
-                    continue
+                covered = True
                 k1 = st.ClassDef1.classDefs.get(g1name, 0)
-                k2 = c2.get(g2name, 0)
-                rec = st.Class1Record[k1].Class2Record[k2]
-                if rec.Value1 is not None and hasattr(rec.Value1, "XAdvance"):
-                    return rec.Value1.XAdvance
-                return 0
-    return None
+                k2 = st.ClassDef2.classDefs.get(g2name, 0)
+                if k1 < len(st.Class1Record) and k2 < len(st.Class1Record[0].Class2Record):
+                    rec = st.Class1Record[k1].Class2Record[k2]
+                    if rec.Value1 is not None and hasattr(rec.Value1, "XAdvance"):
+                        total += rec.Value1.XAdvance
+    return total if covered else None
 
 
 def add_cyr_kern(font, gorder):
@@ -288,7 +288,8 @@ def add_cyr_kern(font, gorder):
         for ch2, (g2, l2, r2) in reps.items():
             if g1 == g2 and ch1 != ch2:
                 pass
-            if _kern_value(font, g1, g2) is not None:
+            existing = _kern_value(font, g1, g2)
+            if existing:
                 continue
             v = _kern_value(font, r1, l2)
             if v:
