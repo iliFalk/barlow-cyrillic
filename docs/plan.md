@@ -2,7 +2,7 @@
 
 What is missing against the Barlow distribution, in the order agreed with Ilja. Every item is built and shown for feedback before it lands on main.
 
-1. Extended Cyrillic (be, uk, sr, mk): additional letters and localized forms.
+1. [done] Extended Cyrillic (be, uk, sr, mk): additional letters and localized forms.
 2. Cyrillic kerning: GPOS pair values for Cyrillic glyph pairs.
 3. Extra weights: Thin 100, ExtraLight 200, Light 300, ExtraBold 800, Black 900.
 4. Italics for every weight.

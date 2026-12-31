@@ -19,6 +19,8 @@ DIRECT = {
     0x0410: "A", 0x0412: "B", 0x0415: "E", 0x041A: "K", 0x041C: "M", 0x041D: "H",
     0x041E: "O", 0x0420: "P", 0x0421: "C", 0x0422: "T", 0x0423: "Y", 0x0425: "X",
     0x0430: "a", 0x0435: "e", 0x043E: "o", 0x0440: "p", 0x0441: "c", 0x0443: "y", 0x0445: "x",
+    0x0406: "I", 0x0456: "i", 0x0408: "J", 0x0458: "j",
+    0x0405: "S", 0x0455: "s", 0x0407: "Ï", 0x0457: "ï",
 }
 DIRECT_CP = {0x0401: 0x00CB, 0x0451: 0x00EB}
 DIRECT_CHAR = {0x0417: "3"}  # Cyrillic З = Barlow digit 3
@@ -27,6 +29,8 @@ DIRECT_CHAR = {0x0417: "3"}  # Cyrillic З = Barlow digit 3
 BUILT_CAPS = "ГПШЩЦЬЪЫБЭЖЮ"
 BUILT_LOWER = "гпшщцьъыэюжф"
 BUILT = {0x0418, 0x0419, 0x042F} | {ord(c) for c in BUILT_CAPS + BUILT_LOWER}
+EXT_BUILT = "ЄєЎўҐґЃѓЌќЉљЊњЏџ"
+BUILT |= {ord(c) for c in EXT_BUILT}
 
 
 def in_ranges(cp):
@@ -58,6 +62,17 @@ def mirror(path, axis_x):
 
 
 def uni(*paths):
+    if len(paths) > 1:
+        target = paths[0].clockwise
+        norm = []
+        for p in paths:
+            if p.clockwise != target:
+                q = pathops.Path()
+                p.draw(q.getPen())
+                q.reverse()
+                p = q
+            norm.append(p)
+        paths = norm
     out = pathops.Path()
     pathops.union(list(paths), out.getPen())
     return out
@@ -405,7 +420,8 @@ def main():
     mC.reverse()  # match rect() winding before the union
     byc = round(353 * sy)
     bar = rect(round(x0 + (x1 - x0) * 0.32), byc - BAR_CAP // 2, x1 - round(0.30 * sw), byc - BAR_CAP // 2 + BAR_CAP)
-    add_path_glyph("uni042D", uni(mC, bar), a)
+    p_ed = uni(mC, bar)
+    add_path_glyph("uni042D", p_ed, a)
     # Ю
     a, x0, x1, y0, y1 = donor_geo("Ю", False)
     stem = rect(x0, 0, x0 + sw, C)
@@ -432,6 +448,10 @@ def main():
     zh_low = fit_bbox(zh_low, x0, y0, x1, y1)
     add_path_glyph("uni0436", zh_low, a)
 
+    # к: Barlow k without the ascender, straight strokes as in Barlow
+    k_adv = hmtx[bcm[ord("k")]][0]
+    add_path_glyph("uni043A", k_crop, k_adv)
+
     # ---- И, Й, Я ---------------------------------------------------------
     n_adv = hmtx[bcm[ord("N")]][0]
     N_path = bpath(bcm[ord("N")])
@@ -455,6 +475,7 @@ def main():
     breve = pathops.Path()
     rec.replay(TransformPen(breve.getPen(), (sl, 0, 0, sy, 0, 0)))
     bb = bbox_of(breve)
+    breve0 = breve
     breve = xf(breve, (1, 0, 0, 1, (ix0 + ix1) / 2 - (bb[0] + bb[2]) / 2, 0))
     add_path_glyph("uni0419", uni(ig, breve), a_i)
     # Я = mirrored R
@@ -513,7 +534,8 @@ def main():
     mc.reverse()  # match rect() winding before the union
     byc = round(260 * sy)
     bar = rect(round(x0 + (x1 - x0) * 0.32), byc - BAR_LOW // 2, x1 - round(0.30 * sw), byc - BAR_LOW // 2 + BAR_LOW)
-    add_path_glyph("uni044D", uni(mc, bar), a)
+    p_ed_l = uni(mc, bar)
+    add_path_glyph("uni044D", p_ed_l, a)
     # ю
     a, x0, x1, y0, y1 = donor_geo("ю", True)
     stem = rect(x0, 0, x0 + sw, X)
@@ -535,6 +557,111 @@ def main():
     lb = mirror(d_bowl(0, fy_bot, wl, fy_top, hb, hb, sw, 0), wl / 2)
     lb = xf(lb, (1, 0, 0, 1, x0, 0))
     add_path_glyph("uni0444", uni(stem, rb, lb), a)
+
+    # ---- extended Cyrillic ----------------------------------------------
+    # Є / є = mirrored Э / э
+    a, x0, x1, y0, y1 = donor_geo("Є", False)
+    q = mirror(p_ed, (bbox_of(p_ed)[0] + bbox_of(p_ed)[2]) / 2)
+    add_path_glyph("uni0404", fit_bbox(q, x0, y0, x1, y1), a)
+    a, x0, x1, y0, y1 = donor_geo("є", True)
+    q = mirror(p_ed_l, (bbox_of(p_ed_l)[0] + bbox_of(p_ed_l)[2]) / 2)
+    add_path_glyph("uni0454", fit_bbox(q, x0, y0, x1, y1), a)
+
+    # Ў / ў = Y / y + Plex breve
+    Y_path = bpath(bcm[ord("Y")])
+    y_path = bpath(bcm[ord("y")])
+    a, _, _, _, _ = donor_geo("Ў", False)
+    yb = bbox_of(Y_path)
+    dY = xf(breve0, (1, 0, 0, 1, (yb[0] + yb[2]) / 2 - (bbox_of(breve0)[0] + bbox_of(breve0)[2]) / 2, 0))
+    add_path_glyph("uni040E", uni(Y_path, dY), a)
+    a, _, _, _, _ = donor_geo("ў", True)
+    yb = bbox_of(y_path)
+    dy = round((donor["glyf"][dcm[0x045E]].yMax - donor["glyf"][dcm[0x0419]].yMax) * sy)
+    dY2 = xf(breve0, (1, 0, 0, 1, (yb[0] + yb[2]) / 2 - (bbox_of(breve0)[0] + bbox_of(breve0)[2]) / 2, dy))
+    add_path_glyph("uni045E", uni(y_path, dY2), a)
+
+    # Ґ / ґ = Г / г with the upturn on the right end of the top bar
+    a, _, _, _, _ = donor_geo("Ґ", False)
+    gx0 = round(83 * sf); gx1 = round(436 * sf); gbr = round(363 * sf)
+    p = uni(rect(gx0, 0, gx0 + sw, C), rect(gx0, C - hb, gbr, C),
+            rect(gbr, C - hb, gx1, round(848 * sy)))
+    add_path_glyph("uni0490", p, a)
+    a, _, _, _, _ = donor_geo("ґ", True)
+    lx0 = round(76 * sl); lx1 = round(371 * sl); lbr = round(300 * sl)
+    p = uni(rect(lx0, 0, lx0 + sw, X), rect(lx0, X - hb, lbr, X),
+            rect(lbr, X - hb, lx1, round(656 * sy)))
+    add_path_glyph("uni0491", p, a)
+
+    # acute helper (Barlow acute fitted to the donor accent box, centred over the base)
+    acute = bpath(bcm[0xB4])
+
+    def donor_accent_box(ch, sx):
+        g = donor["glyf"][dcm[ord(ch)]]
+        coords, ends, flags = g.getCoordinates(donor["glyf"])
+        start = 0
+        best = None
+        for end in ends:
+            pts = coords[start:end + 1]
+            start = end + 1
+            xs = [p[0] * sx for p in pts]; ys = [p[1] * sy for p in pts]
+            box = (min(xs), min(ys), max(xs), max(ys))
+            if best is None or box[3] > best[3]:
+                best = box
+        return best
+
+    def acute_over(base, ch, sx):
+        bb = bbox_of(base)
+        xa0, ya0, xa1, ya1 = donor_accent_box(ch, sx)
+        w = xa1 - xa0; h = ya1 - ya0
+        cx = (bb[0] + bb[2]) / 2
+        return fit_bbox(acute, cx - w / 2, ya0, cx + w / 2, ya1)
+
+    # Ѓ / ѓ = Г / г + acute
+    a, x0, x1, _, _ = donor_geo("Г", False)
+    base_ge = uni(rect(x0, 0, x0 + sw, C), rect(x0, C - hb, x1, C))
+    a_f, _, _, _, _ = donor_geo("Ѓ", False)
+    add_path_glyph("uni0403", uni(base_ge, acute_over(base_ge, "Ѓ", sf)), a_f)
+    a, x0, x1, _, _ = donor_geo("г", True)
+    base_ge_l = uni(rect(x0, 0, x0 + sw, X), rect(x0, X - hb, x1, X))
+    a_f, _, _, _, _ = donor_geo("ѓ", True)
+    add_path_glyph("uni0453", uni(base_ge_l, acute_over(base_ge_l, "ѓ", sl)), a_f)
+    # Ќ / ќ = К / к + acute
+    a_f, _, _, _, _ = donor_geo("Ќ", False)
+    add_path_glyph("uni040C", uni(K_path, acute_over(K_path, "Ќ", sf)), a_f)
+    a_f, _, _, _, _ = donor_geo("ќ", True)
+    add_path_glyph("uni045C", uni(k_crop, acute_over(k_crop, "ќ", sl)), k_adv)
+
+    # Љ / љ = Л / л + D-bowl on the right stem
+    a, _, _, _, _ = donor_geo("Љ", False)
+    base = dpath(dcm[ord("Л")], sf, sy)
+    rb = bbox_of(base)[2]
+    add_path_glyph("uni0409", uni(base, make_bowl(rb - sw, rb - 2 + BOWL_W_CAP, BOWL_TOP_CAP)), a)
+    a, _, _, _, _ = donor_geo("љ", True)
+    base = dpath(dcm[ord("л")], sl, sy)
+    rb = bbox_of(base)[2]
+    add_path_glyph("uni0459", uni(base, make_bowl(rb - sw, rb - 2 + BOWL_W_LOW, BOWL_TOP_LOW)), a)
+
+    # Њ / њ = Н / н + D-bowl on the right stem
+    a, _, _, _, _ = donor_geo("Њ", False)
+    base = bpath(bcm[ord("H")])
+    rb = bbox_of(base)[2]
+    add_path_glyph("uni040A", uni(base, make_bowl(rb - sw, rb - 2 + BOWL_W_CAP, BOWL_TOP_CAP)), a)
+    a, _, _, _, _ = donor_geo("њ", True)
+    base = dpath(dcm[ord("н")], sl, sy)
+    rb = bbox_of(base)[2]
+    add_path_glyph("uni045A", uni(base, make_bowl(rb - sw, rb - 2 + BOWL_W_LOW, BOWL_TOP_LOW)), a)
+
+    # Џ / џ = two stems, bottom bar, centred descender like Д/Ц
+    a, x0, x1, _, _ = donor_geo("Џ", False)
+    xm = (x0 + x1) // 2
+    add_path_glyph("uni040F", uni(rect(x0, 0, x0 + sw, C), rect(x1 - sw, 0, x1, C),
+                                  rect(x0, 0, x1, hb),
+                                  rect(xm - LEGW_CAP // 2, -dec, xm - LEGW_CAP // 2 + LEGW_CAP, 0)), a)
+    a, x0, x1, _, _ = donor_geo("џ", True)
+    xm = (x0 + x1) // 2
+    add_path_glyph("uni045F", uni(rect(x0, 0, x0 + sw, X), rect(x1 - sw, 0, x1, X),
+                                  rect(x0, 0, x1, hb),
+                                  rect(xm - LEGW_LOW // 2, -desc_l, xm - LEGW_LOW // 2 + LEGW_LOW, 0)), a)
 
     # ---- remaining Cyrillic from donor ----------------------------------
     for cp in sorted(dcm):

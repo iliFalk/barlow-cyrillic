@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Extended Cyrillic: uk (Є І Ї Ґ), be (Ў), sr/mk (Ђ Ћ Љ Њ Џ Ѕ Ј Ѓ Ќ); lowercase к rebuilt from Barlow k without the ascender.
+- Issue #1 closed.
+
 ## 1.0 — 2026-12-31
 
 - First release: Cyrillic set for Barlow Semi Condensed, weights 400, 500, 600, 700.
