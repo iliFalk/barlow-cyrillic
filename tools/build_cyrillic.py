@@ -338,8 +338,16 @@ def add_cyr_kern(font, gorder):
 
 def main():
     barlow_path, donor_path, out_path, style = sys.argv[1:5]
+    ref_path = sys.argv[5] if len(sys.argv) >= 6 else donor_path
     font = TTFont(barlow_path)
     donor = TTFont(donor_path)
+    ref_donor = TTFont(ref_path)
+    def mean_adv(font_, chars):
+        cm_ = font_.getBestCmap(); h_ = font_["hmtx"]
+        vals = [h_[cm_[ord(c)]][0] for c in chars if ord(c) in cm_]
+        return sum(vals) / len(vals) if vals else 1.0
+    dxf_cap = mean_adv(donor, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") / mean_adv(ref_donor, "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+    dxf_low = mean_adv(donor, "abcdefghijklmnopqrstuvwxyz") / mean_adv(ref_donor, "abcdefghijklmnopqrstuvwxyz")
     bcm, dcm = font.getBestCmap(), donor.getBestCmap()
     fglyf, gorder = font["glyf"], list(font.getGlyphOrder())
     hmtx = font["hmtx"]
@@ -541,6 +549,12 @@ def main():
         return (round(a * sx), round(g.xMin * sx), round(g.xMax * sx),
                 round(g.yMin * ysc + ydy), round(g.yMax * ysc + ydy))
 
+    def dco_cap(v):
+        return round(v * sf * dxf_cap)
+
+    def dco_low(v):
+        return round(v * sl * dxf_low)
+
     def donor_leg_width(ch):
         g = donor["glyf"][dcm[ord(ch)]]
         coords, ends, flags = g.getCoordinates(donor["glyf"])
@@ -615,7 +629,7 @@ def main():
                                   rect(x1 - sw, 0, x1, C), rect(x0, 0, x1, hb)), a)
     # Щ: three stems, bottom bar overhangs right, tail hangs from the overhang
     a, _, x1, _, _ = donor_geo("Щ", False)
-    x0 = round(83 * sf); rs = round(783 * sf); over = round(871 * sf); tl = round(798 * sf)
+    x0 = dco_cap(83); rs = dco_cap(783); over = dco_cap(871); tl = dco_cap(798)
     rs_new, a = widen_three(x0, rs, a)
     over += rs_new - rs; rs = rs_new
     xm = (x0 + rs) // 2
@@ -625,7 +639,7 @@ def main():
                                   rect(over - tw, -dec, over, 0)), a)
     # Ц: two stems, bottom bar overhangs right, tail hangs from the overhang
     a, _, x1, _, _ = donor_geo("Ц", False)
-    x0 = round(83 * sf); rs = round(542 * sf); over = round(630 * sf); tl = round(557 * sf)
+    x0 = dco_cap(83); rs = dco_cap(542); over = dco_cap(630); tl = dco_cap(557)
     rs_new, a = widen_two(x0, rs, a)
     over += rs_new - rs; rs = rs_new
     tw = LEGW_CAP
@@ -637,7 +651,7 @@ def main():
     add_path_glyph("uni042C", p, a)
     # Ъ
     a, x0, x1, _, _ = donor_geo("Ъ", False)
-    stem_x = round(188 * sf)
+    stem_x = dco_cap(188)
     stem = rect(stem_x, 0, stem_x + sw, C)
     bowl = make_bowl(stem_x, stem_x + sw - 2 + BOWL_W_CAP, BOWL_TOP_CAP)
     topbar = rect(x0, C - hb, stem_x + sw, C)
@@ -651,7 +665,7 @@ def main():
     a, x0, x1, _, _ = donor_geo("Б", False)
     stem = rect(x0, 0, x0 + sw, C)
     bowl = make_bowl(x0, x1, BOWL_TOP_CAP)
-    bar = rect(x0, C - hb, round(471 * sf), C)
+    bar = rect(x0, C - hb, dco_cap(471), C)
     add_path_glyph("uni0411", uni(stem, bowl, bar), a)
     # Э = mirrored C + middle bar
     a, x0, x1, y0, y1 = donor_geo("Э", False)
@@ -665,8 +679,8 @@ def main():
     a, x0, x1, y0, y1 = donor_geo("Ю", False)
     stem = rect(x0, 0, x0 + sw, C)
     byc = round(353 * sy)
-    bar = rect(x0 + sw, byc - BAR_CAP // 2, round(309 * sf), byc - BAR_CAP // 2 + BAR_CAP)
-    oo = fit_bbox(O_path, round(309 * sf), y0, x1, y1)
+    bar = rect(x0 + sw, byc - BAR_CAP // 2, dco_cap(309), byc - BAR_CAP // 2 + BAR_CAP)
+    oo = fit_bbox(O_path, dco_cap(309), y0, x1, y1)
     add_path_glyph("uni042E", uni(stem, bar, oo), a)
     # Ж = K + mirrored K sharing the stem
     a, x0, x1, _, _ = donor_geo("Ж", False)
@@ -741,7 +755,7 @@ def main():
                                   rect(x1 - sw, 0, x1, X), rect(x0, 0, x1, hb)), a)
     # ц: two stems, bottom bar overhangs right, tail hangs from the overhang
     a, x0, _, _, _ = donor_geo("ц", True)
-    rs = round(442 * sl); over = round(520 * sl); tl = round(449 * sl)
+    rs = dco_low(442); over = dco_low(520); tl = dco_low(449)
     rs_new, a = widen_two(x0, rs, a)
     over += rs_new - rs; rs = rs_new
     tw = LEGW_LOW
@@ -749,7 +763,7 @@ def main():
                                   rect(x0, 0, over, hb), rect(over - tw, -desc_l, over, 0)), a)
     # щ
     a, x0, _, _, _ = donor_geo("щ", True)
-    rs = round(644 * sl); over = round(722 * sl); tl = round(651 * sl)
+    rs = dco_low(644); over = dco_low(722); tl = dco_low(651)
     rs_new, a = widen_three(x0, rs, a)
     over += rs_new - rs; rs = rs_new
     xm = (x0 + rs) // 2
@@ -763,7 +777,7 @@ def main():
     add_path_glyph("uni044C", uni(stem, make_bowl(x0, x0 + sw - 2 + BOWL_W_LOW, BOWL_TOP_LOW)), a)
     # ъ
     a, x0, x1, _, _ = donor_geo("ъ", True)
-    stem_x = round(152 * sl)
+    stem_x = dco_low(152)
     stem = rect(stem_x, 0, stem_x + sw, X)
     bowl = make_bowl(stem_x, stem_x + sw - 2 + BOWL_W_LOW, BOWL_TOP_LOW)
     topbar = rect(x0, X - hb, stem_x + sw, X)
@@ -785,8 +799,8 @@ def main():
     a, x0, x1, y0, y1 = donor_geo("ю", True)
     stem = rect(x0, 0, x0 + sw, X)
     byc = round(265 * sy)
-    bar = rect(x0 + sw, byc - BAR_LOW // 2, round(255 * sl), byc - BAR_LOW // 2 + BAR_LOW)
-    oo = fit_bbox(o_path, round(255 * sl), y0, x1, y1)
+    bar = rect(x0 + sw, byc - BAR_LOW // 2, dco_low(255), byc - BAR_LOW // 2 + BAR_LOW)
+    oo = fit_bbox(o_path, dco_low(255), y0, x1, y1)
     add_path_glyph("uni044E", uni(stem, bar, oo), a)
 
     # ф: two Cyrillic D-bowls on the stem, flat joins like Ф
@@ -827,12 +841,12 @@ def main():
 
     # Ґ / ґ = Г / г with the upturn on the right end of the top bar
     a, _, _, _, _ = donor_geo("Ґ", False)
-    gx0 = round(83 * sf); gx1 = round(436 * sf); gbr = round(363 * sf)
+    gx0 = dco_cap(83); gx1 = dco_cap(436); gbr = dco_cap(363)
     p = uni(rect(gx0, 0, gx0 + sw, C), rect(gx0, C - hb, gbr, C),
             rect(gbr, C - hb, gx1, round(C + 148 * sy_cap)))
     add_path_glyph("uni0490", p, a)
     a, _, _, _, _ = donor_geo("ґ", True)
-    lx0 = round(76 * sl); lx1 = round(371 * sl); lbr = round(300 * sl)
+    lx0 = dco_low(76); lx1 = dco_low(371); lbr = dco_low(300)
     p = uni(rect(lx0, 0, lx0 + sw, X), rect(lx0, X - hb, lbr, X),
             rect(lbr, X - hb, lx1, round(X + 140 * sy_low)))
     add_path_glyph("uni0491", p, a)

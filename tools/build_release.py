@@ -1,4 +1,4 @@
-"""Build the 1.0 release package: fixed metadata, TTF, OTF (CFF), WOFF, WOFF2."""
+"""Build the release package: 3 widths, upright and italic, 9 weights; TTF (autohinted), OTF, WOFF, WOFF2."""
 import shutil, sys, subprocess
 from pathlib import Path
 from fontTools.ttLib import TTFont
@@ -7,33 +7,44 @@ from fontTools.pens.t2CharStringPen import T2CharStringPen
 from fontTools.pens.qu2cuPen import Qu2CuPen
 from fontTools.pens.recordingPen import DecomposingRecordingPen
 
-SRC = Path("/home/ilja/.hermes/cache/scratch/barlow-cyr-pilot/out_weights")
-SRC_IT = Path("/home/ilja/.hermes/cache/scratch/barlow-cyr-pilot/out_italic")
+ROOT = Path("/home/ilja/.hermes/cache/scratch/barlow-cyr-pilot")
 DST = Path("/home/ilja/work/barlow-cyrillic")
 VERSION = "1.000"
 
-WEIGHTS = [("Thin", "Thin", 100), ("ExtraLight", "ExtraLight", 200), ("Light", "Light", 300),
-           ("Regular", "Regular", 400), ("Medium", "Medium", 500), ("SemiBold", "SemiBold", 600),
-           ("Bold", "Bold", 700), ("ExtraBold", "ExtraBold", 800), ("Black", "Black", 900)]
-ITALICS = [("Italic", "Italic"), ("ThinItalic", "Thin Italic"), ("ExtraLightItalic", "ExtraLight Italic"),
-           ("LightItalic", "Light Italic"), ("MediumItalic", "Medium Italic"), ("SemiBoldItalic", "SemiBold Italic"),
-           ("BoldItalic", "Bold Italic"), ("ExtraBoldItalic", "ExtraBold Italic"), ("BlackItalic", "Black Italic")]
+FAMILIES = [
+    ("Barlow Cyrillic", "BarlowCyrillic", ROOT / "out_widths/normal", ROOT / "out_italic_norm"),
+    ("Barlow Semi Condensed Cyrillic", "BarlowSemiCondensedCyrillic", ROOT / "out_weights", ROOT / "out_italic"),
+    ("Barlow Condensed Cyrillic", "BarlowCondensedCyrillic", ROOT / "out_widths/cond", ROOT / "out_italic_cond"),
+]
+WEIGHTS = ["Thin", "ExtraLight", "Light", "Regular", "Medium", "SemiBold", "Bold", "ExtraBold", "Black"]
+ITALIC_SUFFIX = {"Regular": "Italic"}
 
 
-def set_names(font, style, name_style=None, ps_style=None):
+def name_style(style, italic):
+    if not italic:
+        return style
+    if style == "Regular":
+        return "Italic"
+    return f"{style} Italic"
+
+
+def file_style(style, italic):
+    if not italic:
+        return style
+    if style == "Regular":
+        return "Italic"
+    return f"{style}Italic"
+
+
+def set_names(font, family, prefix, nstyle, fstyle):
     name = font["name"]
-    family = "Barlow Semi Condensed Cyrillic"
-    name_style = name_style or style
-    ps_style = ps_style or style
-    full = f"{family} {name_style}"
-    ps = f"BarlowSemiCondensedCyrillic-{ps_style}"
+    full = f"{family} {nstyle}"
+    ps = f"{prefix}-{fstyle}"
     values = {
-        1: family, 2: name_style, 3: f"{VERSION};TRBY;{ps}", 4: full,
-        5: f"Version {VERSION}", 6: ps, 16: family, 17: name_style,
+        1: family, 2: nstyle, 3: f"{VERSION};TRBY;{ps}", 4: full,
+        5: f"Version {VERSION}", 6: ps, 16: family, 17: nstyle,
     }
-    # keep copyright (0), designer, license, vendor from the parent
     for name_id, val in values.items():
-        # remove all languages/platforms for the ids we set, then write both MS and Mac
         name.removeNames(nameID=name_id)
         name.setName(val, name_id, 3, 1, 0x409)
         name.setName(val, name_id, 1, 0, 0)
@@ -46,11 +57,9 @@ def build_cff_otf(ttf_path, out_path):
     glyph_set = src.getGlyphSet()
     hmtx = src["hmtx"]
     cmap = src.getBestCmap()
-
     fb = FontBuilder(src["head"].unitsPerEm, isTTF=False)
     fb.setupGlyphOrder(glyph_order)
     fb.setupCharacterMap(cmap)
-
     charstrings = {}
     for gn in glyph_order:
         adv = hmtx[gn][0]
@@ -60,29 +69,21 @@ def build_cff_otf(ttf_path, out_path):
         glyph_set[gn].draw(rec)
         rec.replay(q2c)
         charstrings[gn] = t2pen.getCharString()
-
     ps_name = src["name"].getDebugName(6)
     copyright_ = src["name"].getDebugName(0) or ""
     full_name = src["name"].getDebugName(4) or ps_name
     family = src["name"].getDebugName(1) or ""
     font_info = {
-        "FullName": full_name,
-        "FamilyName": family,
+        "FullName": full_name, "FamilyName": family,
         "Weight": src["name"].getDebugName(2) or "Regular",
-        "version": VERSION,
-        "Notice": copyright_,
-        "Copyright": copyright_,
+        "version": VERSION, "Notice": copyright_, "Copyright": copyright_,
     }
     fb.setupCFF(ps_name, font_info, charstrings, {"BlueValues": []})
     fb.setupHorizontalMetrics({gn: (hmtx[gn][0], hmtx[gn][1]) for gn in glyph_order})
-    fb.setupHorizontalHeader(ascent=src["hhea"].ascent, descent=src["hhea"].descent,
-                             lineGap=src["hhea"].lineGap)
-
-    # reuse the parent tables verbatim
+    fb.setupHorizontalHeader(ascent=src["hhea"].ascent, descent=src["hhea"].descent, lineGap=src["hhea"].lineGap)
     for tag in ("name", "OS/2", "cmap", "head", "hhea", "GDEF", "GPOS", "GSUB", "post"):
         fb.font[tag] = src[tag]
     fb.font["head"].fontRevision = float(VERSION)
-
     fb.save(out_path)
 
 
@@ -92,33 +93,28 @@ def main():
         if dpath.exists():
             shutil.rmtree(dpath)
         dpath.mkdir(parents=True)
-
-    jobs = [(style, style, None) for style, _, _ in WEIGHTS] + [(it, ns, SRC_IT) for it, ns in ITALICS]
-    for style, name_style, src_dir in jobs:
-        src_path = (src_dir or SRC) / f"BarlowSemiCondensedCyrillic-{style}.ttf"
-        f = TTFont(src_path)
-        set_names(f, style, name_style=name_style, ps_style=style)
-        stem = f"BarlowSemiCondensedCyrillic-{style}"
-        ttf_out = DST / "fonts/ttf" / f"{stem}.ttf"
-        f.save(ttf_out)
-        # autohint every release TTF (matches the parent Barlow hinting pipeline)
-        hint_tmp = ttf_out.with_suffix(".hint.ttf")
-        subprocess.run([sys.executable, "-m", "ttfautohint", "-n", str(ttf_out), str(hint_tmp)], check=True)
-        hint_tmp.replace(ttf_out)
-
-        # WOFF and WOFF2 from the release TTF
-        wf = TTFont(ttf_out)
-        wf.flavor = "woff"
-        wf.save(DST / "fonts/woff" / f"{stem}.woff")
-        w2 = TTFont(ttf_out)
-        w2.flavor = "woff2"
-        w2.save(DST / "fonts/woff2" / f"{stem}.woff2")
-
-        # OTF (CFF)
-        build_cff_otf(ttf_out, DST / "fonts/otf" / f"{stem}.otf")
-        print("built", stem)
-
-    print("done")
+    total = 0
+    for family, prefix, up_dir, it_dir in FAMILIES:
+        for style in WEIGHTS:
+            for italic in (False, True):
+                src_dir = it_dir if italic else up_dir
+                fs = file_style(style, italic)
+                ns = name_style(style, italic)
+                src_path = src_dir / f"{prefix}-{fs}.ttf"
+                f = TTFont(src_path)
+                set_names(f, family, prefix, ns, fs)
+                stem = f"{prefix}-{fs}"
+                ttf_out = DST / "fonts/ttf" / f"{stem}.ttf"
+                f.save(ttf_out)
+                hint_tmp = ttf_out.with_suffix(".hint.ttf")
+                subprocess.run([sys.executable, "-m", "ttfautohint", "-n", str(ttf_out), str(hint_tmp)], check=True)
+                hint_tmp.replace(ttf_out)
+                wf = TTFont(ttf_out); wf.flavor = "woff"; wf.save(DST / "fonts/woff" / f"{stem}.woff")
+                w2 = TTFont(ttf_out); w2.flavor = "woff2"; w2.save(DST / "fonts/woff2" / f"{stem}.woff2")
+                build_cff_otf(ttf_out, DST / "fonts/otf" / f"{stem}.otf")
+                total += 1
+                print("built", stem)
+    print("done", total)
 
 
 if __name__ == "__main__":

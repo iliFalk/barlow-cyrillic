@@ -12,6 +12,8 @@
 - Issue #4 closed.
 - Hinting: all release TTFs pass through ttfautohint -n (defaults, the parent pipeline); new glyphs carry instructions.
 - Issue #5 closed.
+- Normal and Condensed widths: Barlow Cyrillic and Barlow Condensed Cyrillic families, upright and italic, all nine weights.
+- Issue #6 closed.
 
 ## 1.0 — 2026-12-31
 

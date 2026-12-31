@@ -2,7 +2,7 @@
 
 Cyrillic extension of Barlow Semi Condensed in TTF, OTF, WOFF and WOFF2.
 
-- **What it does:** Adds a Cyrillic set to Barlow Semi Condensed at all nine weights, 100–900, upright and italic.
+- **What it does:** Adds a Cyrillic set to Barlow in three widths (Barlow, Semi Condensed, Condensed) at all nine weights, 100–900, upright and italic.
 - **What it is:** A derivative font family under SIL OFL 1.1, with the build scripts and specimens.
 - **What it needs:** The parent Barlow Semi Condensed and IBM Plex Sans Condensed binaries for a rebuild.
 - **How to start:** open `specimen-text.html` in a browser, or install `fonts/ttf/BarlowSemiCondensedCyrillic-Regular.ttf`.
@@ -13,13 +13,10 @@ open specimen-text.html
 
 ## Contents
 
-- `fonts/ttf/`, `fonts/otf/`, `fonts/woff/`, `fonts/woff2/` — `BarlowSemiCondensedCyrillic-{Thin,ExtraLight,Light,Regular,Medium,SemiBold,Bold,ExtraBold,Black}` and their `-Italic`/`Italic` counterparts in four formats (weights 100–900).
-- `tools/build_cyrillic.py` — the builder (Python, fontTools + skia-pathops, Python 3.14 venv); `tools/make_synth_plex.py` — Plex 800/900 donor synthesis; `tools/build_italic.py` — italic family from Barlow Italic; `tools/build_release.py` — formats and metadata.
-- `specimen.html`, `specimen-text.html`, `specimen-extended.html`, `specimen-kerning.html`, `specimen-weights.html`, `specimen-italic.html` — specimens: compare, pangram, extended Cyrillic, kerning, weights, italics.
+- `fonts/ttf/`, `fonts/otf/`, `fonts/woff/`, `fonts/woff2/` — `BarlowCyrillic-*`, `BarlowSemiCondensedCyrillic-*`, `BarlowCondensedCyrillic-*`; styles Thin–Black and `Italic`/`ThinItalic`–`BlackItalic` (54 styles × 4 formats).
+- `tools/build_cyrillic.py` — the builder (Python, fontTools + skia-pathops, Python 3.14 venv); `tools/make_synth_plex.py` — Plex 800/900 donor synthesis; `tools/build_italic.py` — italic family from Barlow Italic; `tools/build_release.py` — formats, naming, autohinting.
+- `specimen.html`, `specimen-text.html`, `specimen-extended.html`, `specimen-kerning.html`, `specimen-weights.html`, `specimen-italic.html`, `specimen-widths.html` — specimens: compare, pangram, extended Cyrillic, kerning, weights, italics, three widths.
 - `OFL.txt` (Barlow), `OFL-IBM-Plex-Sans-Condensed.txt` — parent licences.
-- `AUTHORS.txt`, `DESCRIPTION.en_us.html` — attribution and one-paragraph description.
-
-Version 1.000 (`name` table, `head.fontRevision`). Copyright and licence fields are retained from the parent.
 
 ## How the Cyrillic is built
 
@@ -31,6 +28,7 @@ Version 1.000 (`name` table, `head.fontRevision`). Copyright and licence fields 
   Ґ ґ = Г/г with the upturn · Ѓ ѓ, Ќ ќ = Г/г, К and Barlow k (ascender cropped) + acute ·
   Љ љ, Њ њ = Л/л, Н/н + D-bowl · Џ џ = two stems + bottom bar + centred descender ·
   к = Barlow k without the ascender.
+- **Widths:** Normal uses IBM Plex Sans donors and Barlow; Condensed uses IBM Plex Sans Condensed donors and Barlow Condensed; Semi Condensed stays on the original pipeline. All three keep the same stem and bar (`sw`, `hb`) per weight; glyph proportions scale with the width master.
 - **Weight normalisation:** donor lowercase scales to Barlow x-height and donor caps to cap height with the baseline pinned; the donor stroke is thickened to the Barlow stem `sw` of the weight; multi-stem letters (П Ш Щ Ц) keep an inner gap of at least 0.52 sw; the ы/ь/ъ bowl keeps a 65-unit counter.
 - **Italic:** the Latin and shared glyphs come from Barlow Semi Condensed Italic; all new Cyrillic glyphs are sheared 7° (the Barlow italic angle), advances and sidebearings follow a Latin reference glyph, italic kerning comes from the parent Italic GPOS.
 - **Hinting:** every release TTF is processed by `ttfautohint -n` with defaults, the same pipeline as the parent; all new upright and italic glyphs carry instructions.
@@ -51,7 +49,7 @@ Version 1.000 (`name` table, `head.fontRevision`). Copyright and licence fields 
 | 800 ExtraBold | 166 | 143 | 0.9569 | 0.8960 | 1.0029 | 0.9392 |
 | 900 Black | 188 | 161 | 0.9761 | 0.9118 | 1.0029 | 0.9103 |
 
-Cap height 700; x-height from Barlow's `o` (509–528).
+Cap height 700; the table lists the Semi Condensed master; Normal and Condensed share `sw`/`hb` and scale widths ≈1.12× / 0.80×.
 
 ## Use
 
@@ -62,7 +60,7 @@ The family is renamed; Barlow's OFL has no Reserved Font Name. Derivative licenc
 ## Known limits of 1.0
 
 - Semi Condensed width only; Barlow also ships normal and Condensed widths.
-- Cyrillic kerning: a new PairPos lookup adds Cyrillic pairs derived from the parent's Latin kern by left/right side profiles; shared Latin-glyph pairs keep the parent's values (upright 1235–1287 pairs; italic 539–638 pairs because the parent Italic kern table is smaller).
-- 21 letters are Plex outlines (list above); they match in width, weight and height, not in drawing. For 800/900 the Plex part is Bold thickened by 30/55 units; 100–300 use the native Plex Thin/ExtraLight/Light.
+- Cyrillic kerning: a new PairPos lookup adds Cyrillic pairs derived from the parent's Latin kern by side profiles; shared Latin pairs keep parent values (upright 1235–1287 pairs; italic 539–638).
+- 21 letters are Plex outlines (list above): width, weight and height match, drawing does not. At 800/900 the Plex part is Bold thickened by 30/55 units; 100–300 use native Plex Thin/ExtraLight/Light.
 - No design sources (UFO/Glyphs); only the build script and the parent binaries are included.
 - No EOT and no variable GX fonts (Barlow's repo has both).
