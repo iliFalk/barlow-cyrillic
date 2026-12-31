@@ -1,0 +1,114 @@
+"""Build the 1.0 release package: fixed metadata, TTF, OTF (CFF), WOFF, WOFF2."""
+import shutil, sys
+from pathlib import Path
+from fontTools.ttLib import TTFont
+from fontTools.fontBuilder import FontBuilder
+from fontTools.pens.t2CharStringPen import T2CharStringPen
+from fontTools.pens.qu2cuPen import Qu2CuPen
+from fontTools.pens.recordingPen import DecomposingRecordingPen
+
+SRC = Path("/home/ilja/.hermes/cache/scratch/barlow-cyr-pilot/out_weights")
+DST = Path("/home/ilja/work/barlow-cyrillic")
+VERSION = "1.000"
+
+WEIGHTS = [("Thin", "Thin", 100), ("ExtraLight", "ExtraLight", 200), ("Light", "Light", 300),
+           ("Regular", "Regular", 400), ("Medium", "Medium", 500), ("SemiBold", "SemiBold", 600),
+           ("Bold", "Bold", 700), ("ExtraBold", "ExtraBold", 800), ("Black", "Black", 900)]
+
+
+def set_names(font, style):
+    name = font["name"]
+    family = "Barlow Semi Condensed Cyrillic"
+    full = f"{family} {style}"
+    ps = f"BarlowSemiCondensedCyrillic-{style}"
+    values = {
+        1: family, 2: style, 3: f"{VERSION};TRBY;{ps}", 4: full,
+        5: f"Version {VERSION}", 6: ps, 16: family, 17: style,
+    }
+    # keep copyright (0), designer, license, vendor from the parent
+    for name_id, val in values.items():
+        # remove all languages/platforms for the ids we set, then write both MS and Mac
+        name.removeNames(nameID=name_id)
+        name.setName(val, name_id, 3, 1, 0x409)
+        name.setName(val, name_id, 1, 0, 0)
+    font["head"].fontRevision = float(VERSION)
+
+
+def build_cff_otf(ttf_path, out_path):
+    src = TTFont(ttf_path)
+    glyph_order = src.getGlyphOrder()
+    glyph_set = src.getGlyphSet()
+    hmtx = src["hmtx"]
+    cmap = src.getBestCmap()
+
+    fb = FontBuilder(src["head"].unitsPerEm, isTTF=False)
+    fb.setupGlyphOrder(glyph_order)
+    fb.setupCharacterMap(cmap)
+
+    charstrings = {}
+    for gn in glyph_order:
+        adv = hmtx[gn][0]
+        t2pen = T2CharStringPen(adv, None, CFF2=False)
+        q2c = Qu2CuPen(t2pen, max_err=1.0, all_cubic=False, reverse_direction=True)
+        rec = DecomposingRecordingPen(glyph_set)
+        glyph_set[gn].draw(rec)
+        rec.replay(q2c)
+        charstrings[gn] = t2pen.getCharString()
+
+    ps_name = src["name"].getDebugName(6)
+    copyright_ = src["name"].getDebugName(0) or ""
+    full_name = src["name"].getDebugName(4) or ps_name
+    family = src["name"].getDebugName(1) or ""
+    font_info = {
+        "FullName": full_name,
+        "FamilyName": family,
+        "Weight": src["name"].getDebugName(2) or "Regular",
+        "version": VERSION,
+        "Notice": copyright_,
+        "Copyright": copyright_,
+    }
+    fb.setupCFF(ps_name, font_info, charstrings, {"BlueValues": []})
+    fb.setupHorizontalMetrics({gn: (hmtx[gn][0], hmtx[gn][1]) for gn in glyph_order})
+    fb.setupHorizontalHeader(ascent=src["hhea"].ascent, descent=src["hhea"].descent,
+                             lineGap=src["hhea"].lineGap)
+
+    # reuse the parent tables verbatim
+    for tag in ("name", "OS/2", "cmap", "head", "hhea", "GDEF", "GPOS", "GSUB", "post"):
+        fb.font[tag] = src[tag]
+    fb.font["head"].fontRevision = float(VERSION)
+
+    fb.save(out_path)
+
+
+def main():
+    for d in ("fonts/otf", "fonts/ttf", "fonts/woff", "fonts/woff2"):
+        dpath = DST / d
+        if dpath.exists():
+            shutil.rmtree(dpath)
+        dpath.mkdir(parents=True)
+
+    for style, _, _ in WEIGHTS:
+        src_path = SRC / f"BarlowSemiCondensedCyrillic-{style}.ttf"
+        f = TTFont(src_path)
+        set_names(f, style)
+        stem = f"BarlowSemiCondensedCyrillic-{style}"
+        ttf_out = DST / "fonts/ttf" / f"{stem}.ttf"
+        f.save(ttf_out)
+
+        # WOFF and WOFF2 from the release TTF
+        wf = TTFont(ttf_out)
+        wf.flavor = "woff"
+        wf.save(DST / "fonts/woff" / f"{stem}.woff")
+        w2 = TTFont(ttf_out)
+        w2.flavor = "woff2"
+        w2.save(DST / "fonts/woff2" / f"{stem}.woff2")
+
+        # OTF (CFF)
+        build_cff_otf(ttf_out, DST / "fonts/otf" / f"{stem}.otf")
+        print("built", stem)
+
+    print("done")
+
+
+if __name__ == "__main__":
+    main()

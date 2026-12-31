@@ -6,6 +6,8 @@
 - Issue #1 closed.
 - Cyrillic kerning: 1242 new pair rules for the glyphs missing from the parent GPOS (issue #2).
 - Issue #2 closed.
+- Weights 100–900: Thin/ExtraLight/Light from native Barlow and Plex; ExtraBold/Black with Plex Bold donor thickened 30/55; donor stroke matched to Barlow sw, baseline and x-height aligned; ы/ь/ъ counter kept at 800/900; П Ш Щ Ц widened at heavy weights; ц/Ц descender leg restored.
+- Issue #3 closed.
 
 ## 1.0 — 2026-12-31
 

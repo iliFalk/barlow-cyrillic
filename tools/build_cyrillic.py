@@ -241,10 +241,12 @@ def _kern_value(font, g1name, g2name):
             kern_lookups.update(fr.Feature.LookupListIndex)
     for li in sorted(kern_lookups):
         lk = gpos.LookupList.Lookup[li]
-        if lk.LookupType != 2:
+        if lk.LookupType not in (2, 9):
             continue
         for raw in lk.SubTable:
             st = _unwrap_pos(raw)
+            if not hasattr(st, "Format"):
+                continue
             if st.Format == 1:
                 cov = st.Coverage.glyphs
                 if g1name not in cov:
@@ -351,11 +353,11 @@ def main():
         rec.replay(p.getPen())
         return p
 
-    def dpath(dname, sx, sy):
+    def dpath(dname, sx, ysc, ydy=0.0):
         rec = DecomposingRecordingPen(dglyphset)
         dglyphset[dname].draw(rec)
         p = pathops.Path()
-        rec.replay(TransformPen(p.getPen(), (sx, 0, 0, sy, 0, 0)))
+        rec.replay(TransformPen(p.getPen(), (sx, 0, 0, ysc, 0, ydy)))
         return p
 
     def bbox_of(path):
@@ -407,12 +409,65 @@ def main():
         for i in range(n):
             x1, y1 = cont[i]
             x2, y2 = cont[(i + 1) % n]
-            if y1 == y2 and abs(x2 - x1) > 150:
+            if y1 == y2 and abs(x2 - x1) > 80:
                 ys.add(round(y1))
-    hb = C - min(ys)
+    top_ys = [y for y in ys if y > C * 0.4]
+    hb = C - min(top_ys) if top_ys else round(sw * 0.87)
     dec = round(150 * sy)
     desc_l = round(140 * sy)
-    print(f"{style}: C={C} X={X} sw={sw} hb={hb} sl={sl:.4f} sf={sf:.4f} sy={sy:.4f}")
+    # ---- normalise the donor stroke and vertical metrics -----------------
+    def donor_ref_stem():
+        g = donor["glyf"][dcm[ord("н")]]
+        coords, ends, flags = g.getCoordinates(donor["glyf"])
+        verts = set()
+        st = 0
+        for e in ends:
+            pts = coords[st:e + 1]
+            st = e + 1
+            for i in range(len(pts)):
+                x1, y1 = pts[i]; x2, y2 = pts[(i + 1) % len(pts)]
+                if abs(x1 - x2) < 3 and abs(y1 - y2) > 80:
+                    verts.add(round((x1 + x2) / 2))
+        vs = sorted(verts)
+        return vs[1] - vs[0]
+
+    d_stem = donor_ref_stem()
+    deficit = sw - d_stem * sl
+    if deficit > 0.5:
+        extra = deficit / sl
+        dgs = donor.getGlyphSet()
+        dglyf = donor["glyf"]
+        for cp in list(dcm):
+            if not in_ranges(cp):
+                continue
+            gn = dcm[cp]
+            if dglyf[gn].isComposite():
+                continue
+            rec = DecomposingRecordingPen(dgs)
+            dgs[gn].draw(rec)
+            p = pathops.Path(); rec.replay(p.getPen())
+            if not p.bounds or p.bounds[2] <= p.bounds[0]:
+                continue
+            st = pathops.Path(); p.draw(st.getPen())
+            st.stroke(extra, pathops.LineCap.BUTT_CAP, pathops.LineJoin.ROUND_JOIN, 4.0)
+            st.convertConicsToQuads(0.5)
+            if st.clockwise != p.clockwise:
+                st.reverse()
+            out = pathops.Path(); pathops.union([p, st], out.getPen())
+            pen = TTGlyphPen(None); out.draw(pen)
+            g = pen.glyph(); g.recalcBounds(dglyf)
+            dglyf[gn] = g
+            adv, lsb = donor["hmtx"][gn]; donor["hmtx"][gn] = (adv, g.xMin)
+        dglyphset = donor.getGlyphSet()
+    gH = donor["glyf"][dcm[ord("H")]]
+    dH_min, dH_max = gH.yMin, gH.yMax
+    gN = donor["glyf"][dcm[ord("н")]]
+    dL_min, dL_max = gN.yMin, gN.yMax
+    sy_cap = C / (dH_max - dH_min)
+    sy_low = X / (dL_max - dL_min)
+    dy_cap = -dH_min * sy_cap
+    dy_low = -dL_min * sy_low
+    print(f"{style}: C={C} X={X} sw={sw} hb={hb} sl={sl:.4f} sf={sf:.4f} sy_cap={sy_cap:.4f} sy_low={sy_low:.4f}")
 
     # ---- direct mappings ------------------------------------------------
     for cp, ch in DIRECT.items():
@@ -461,8 +516,8 @@ def main():
     O_path = bpath(bcm[ord("O")])
     o_path = bpath(bcm[ord("o")])
 
-    BOWL_TOP_CAP = round(418 * sy)
-    BOWL_TOP_LOW = round(331 * sy)
+    BOWL_TOP_CAP = round(418 * C / 700)
+    BOWL_TOP_LOW = max(round(332 * X / 514), 2 * hb + 65)
     BOWL_BOT = 0
 
     def make_bowl(stem_x, x_right, y_top):
@@ -481,30 +536,67 @@ def main():
         g = donor["glyf"][dcm[ord(ch)]]
         a = donor["hmtx"][dcm[ord(ch)]][0]
         sx = sl if is_lower else sf
+        ysc = sy_low if is_lower else sy_cap
+        ydy = dy_low if is_lower else dy_cap
         return (round(a * sx), round(g.xMin * sx), round(g.xMax * sx),
-                round(g.yMin * sy), round(g.yMax * sy))
+                round(g.yMin * ysc + ydy), round(g.yMax * ysc + ydy))
 
     def donor_leg_width(ch):
         g = donor["glyf"][dcm[ord(ch)]]
         coords, ends, flags = g.getCoordinates(donor["glyf"])
-        xs = sorted(set(int(x) for x, y in coords if y <= -130))
-        return xs[1] - xs[0]
+        xs = sorted(set(round(x) for x, y in coords if y < 0))
+        if not xs:
+            return 0
+        span = xs[-1] - xs[0]
+        th = max(20, span * 0.25)
+        clusters = []
+        cur = [xs[0]]
+        for x in xs[1:]:
+            if x - cur[-1] <= th:
+                cur.append(x)
+            else:
+                clusters.append(cur)
+                cur = [x]
+        clusters.append(cur)
+        c = clusters[0]
+        return max(c) - min(c)
 
     def donor_bar_height(ch):
         g = donor["glyf"][dcm[ord(ch)]]
         coords, ends, flags = g.getCoordinates(donor["glyf"])
-        start = ends[0] + 1
-        ys = [int(p[1]) for p in coords[start:ends[1] + 1]]
-        return min(ys)
+        start = 0
+        best = None
+        for end in ends:
+            pts = coords[start:end + 1]
+            start = end + 1
+            ymn = min(p[1] for p in pts)
+            if best is None or ymn > best:
+                best = ymn
+        return best
 
     LEGW_CAP = round(donor_leg_width("Д") * sf)
     LEGW_LOW = round(donor_leg_width("д") * sl)
-    BAR_CAP = round(donor_bar_height("Д") * sy)
-    BAR_LOW = round(donor_bar_height("д") * sy)
+    BAR_CAP = round((donor_bar_height("Д") - dH_min) * sy_cap)
+    BAR_LOW = round((donor_bar_height("д") - dL_min) * sy_low)
     _ba, _bx0, _bx1, _, _ = donor_geo("Б", False)
     BOWL_W_CAP = _bx1 - (_bx0 + sw - 2)
     _la, _lx0, _lx1, _, _ = donor_geo("ь", True)
     BOWL_W_LOW = _lx1 - (_lx0 + sw - 2)
+    GAP_MIN = round(sw * 0.52)
+
+    def widen_two(x0, r_edge, adv):
+        need = 2 * sw + GAP_MIN
+        if r_edge - x0 < need:
+            d = need - (r_edge - x0)
+            return r_edge + d, adv + d
+        return r_edge, adv
+
+    def widen_three(x0, r_edge, adv):
+        need = 3 * sw + 2 * GAP_MIN
+        if r_edge - x0 < need:
+            d = need - (r_edge - x0)
+            return r_edge + d, adv + d
+        return r_edge, adv
 
     # ---- built capitals --------------------------------------------------
     # Г
@@ -512,16 +604,20 @@ def main():
     add_path_glyph("uni0413", uni(rect(x0, 0, x0 + sw, C), rect(x0, C - hb, x1, C)), a)
     # П
     a, x0, x1, _, _ = donor_geo("П", False)
+    x1, a = widen_two(x0, x1, a)
     add_path_glyph("uni041F", uni(rect(x0, 0, x0 + sw, C), rect(x1 - sw, 0, x1, C),
                                   rect(x0, C - hb, x1, C)), a)
     # Ш
     a, x0, x1, _, _ = donor_geo("Ш", False)
+    x1, a = widen_three(x0, x1, a)
     xm = (x0 + x1) // 2
     add_path_glyph("uni0428", uni(rect(x0, 0, x0 + sw, C), rect(xm - sw // 2, 0, xm + sw // 2, C),
                                   rect(x1 - sw, 0, x1, C), rect(x0, 0, x1, hb)), a)
     # Щ: three stems, bottom bar overhangs right, tail hangs from the overhang
     a, _, x1, _, _ = donor_geo("Щ", False)
     x0 = round(83 * sf); rs = round(783 * sf); over = round(871 * sf); tl = round(798 * sf)
+    rs_new, a = widen_three(x0, rs, a)
+    over += rs_new - rs; rs = rs_new
     xm = (x0 + rs) // 2
     tw = LEGW_CAP
     add_path_glyph("uni0429", uni(rect(x0, 0, x0 + sw, C), rect(xm - sw // 2, 0, xm + sw // 2, C),
@@ -530,6 +626,8 @@ def main():
     # Ц: two stems, bottom bar overhangs right, tail hangs from the overhang
     a, _, x1, _, _ = donor_geo("Ц", False)
     x0 = round(83 * sf); rs = round(542 * sf); over = round(630 * sf); tl = round(557 * sf)
+    rs_new, a = widen_two(x0, rs, a)
+    over += rs_new - rs; rs = rs_new
     tw = LEGW_CAP
     add_path_glyph("uni0426", uni(rect(x0, 0, x0 + sw, C), rect(rs - sw, 0, rs, C),
                                   rect(x0, 0, over, hb), rect(over - tw, -dec, over, 0)), a)
@@ -632,22 +730,28 @@ def main():
     add_path_glyph("uni0433", uni(rect(x0, 0, x0 + sw, X), rect(x0, X - hb, x1, X)), a)
     # п
     a, x0, x1, _, _ = donor_geo("п", True)
+    x1, a = widen_two(x0, x1, a)
     add_path_glyph("uni043F", uni(rect(x0, 0, x0 + sw, X), rect(x1 - sw, 0, x1, X),
                                   rect(x0, X - hb, x1, X)), a)
     # ш
     a, x0, x1, _, _ = donor_geo("ш", True)
+    x1, a = widen_three(x0, x1, a)
     xm = (x0 + x1) // 2
     add_path_glyph("uni0448", uni(rect(x0, 0, x0 + sw, X), rect(xm - sw // 2, 0, xm + sw // 2, X),
                                   rect(x1 - sw, 0, x1, X), rect(x0, 0, x1, hb)), a)
     # ц: two stems, bottom bar overhangs right, tail hangs from the overhang
     a, x0, _, _, _ = donor_geo("ц", True)
     rs = round(442 * sl); over = round(520 * sl); tl = round(449 * sl)
+    rs_new, a = widen_two(x0, rs, a)
+    over += rs_new - rs; rs = rs_new
     tw = LEGW_LOW
     add_path_glyph("uni0446", uni(rect(x0, 0, x0 + sw, X), rect(rs - sw, 0, rs, X),
                                   rect(x0, 0, over, hb), rect(over - tw, -desc_l, over, 0)), a)
     # щ
     a, x0, _, _, _ = donor_geo("щ", True)
     rs = round(644 * sl); over = round(722 * sl); tl = round(651 * sl)
+    rs_new, a = widen_three(x0, rs, a)
+    over += rs_new - rs; rs = rs_new
     xm = (x0 + rs) // 2
     tw = LEGW_LOW
     add_path_glyph("uni0449", uni(rect(x0, 0, x0 + sw, X), rect(xm - sw // 2, 0, xm + sw // 2, X),
@@ -717,7 +821,7 @@ def main():
     add_path_glyph("uni040E", uni(Y_path, dY), a)
     a, _, _, _, _ = donor_geo("ў", True)
     yb = bbox_of(y_path)
-    dy = round((donor["glyf"][dcm[0x045E]].yMax - donor["glyf"][dcm[0x0419]].yMax) * sy)
+    dy = round((donor["glyf"][dcm[0x045E]].yMax - donor["glyf"][dcm[0x0419]].yMax) * sy_low)
     dY2 = xf(breve0, (1, 0, 0, 1, (yb[0] + yb[2]) / 2 - (bbox_of(breve0)[0] + bbox_of(breve0)[2]) / 2, dy))
     add_path_glyph("uni045E", uni(y_path, dY2), a)
 
@@ -725,12 +829,12 @@ def main():
     a, _, _, _, _ = donor_geo("Ґ", False)
     gx0 = round(83 * sf); gx1 = round(436 * sf); gbr = round(363 * sf)
     p = uni(rect(gx0, 0, gx0 + sw, C), rect(gx0, C - hb, gbr, C),
-            rect(gbr, C - hb, gx1, round(848 * sy)))
+            rect(gbr, C - hb, gx1, round(C + 148 * sy_cap)))
     add_path_glyph("uni0490", p, a)
     a, _, _, _, _ = donor_geo("ґ", True)
     lx0 = round(76 * sl); lx1 = round(371 * sl); lbr = round(300 * sl)
     p = uni(rect(lx0, 0, lx0 + sw, X), rect(lx0, X - hb, lbr, X),
-            rect(lbr, X - hb, lx1, round(656 * sy)))
+            rect(lbr, X - hb, lx1, round(X + 140 * sy_low)))
     add_path_glyph("uni0491", p, a)
 
     # acute helper (Barlow acute fitted to the donor accent box, centred over the base)
@@ -739,12 +843,15 @@ def main():
     def donor_accent_box(ch, sx):
         g = donor["glyf"][dcm[ord(ch)]]
         coords, ends, flags = g.getCoordinates(donor["glyf"])
+        low = ch.islower()
+        ysc = sy_low if low else sy_cap
+        ydy = dy_low if low else dy_cap
         start = 0
         best = None
         for end in ends:
             pts = coords[start:end + 1]
             start = end + 1
-            xs = [p[0] * sx for p in pts]; ys = [p[1] * sy for p in pts]
+            xs = [p[0] * sx for p in pts]; ys = [p[1] * ysc + ydy for p in pts]
             box = (min(xs), min(ys), max(xs), max(ys))
             if best is None or box[3] > best[3]:
                 best = box
@@ -774,11 +881,11 @@ def main():
 
     # Љ / љ = Л / л + D-bowl on the right stem
     a, _, _, _, _ = donor_geo("Љ", False)
-    base = dpath(dcm[ord("Л")], sf, sy)
+    base = dpath(dcm[ord("Л")], sf, sy_cap, dy_cap)
     rb = bbox_of(base)[2]
     add_path_glyph("uni0409", uni(base, make_bowl(rb - sw, rb - 2 + BOWL_W_CAP, BOWL_TOP_CAP)), a)
     a, _, _, _, _ = donor_geo("љ", True)
-    base = dpath(dcm[ord("л")], sl, sy)
+    base = dpath(dcm[ord("л")], sl, sy_low, dy_low)
     rb = bbox_of(base)[2]
     add_path_glyph("uni0459", uni(base, make_bowl(rb - sw, rb - 2 + BOWL_W_LOW, BOWL_TOP_LOW)), a)
 
@@ -788,7 +895,7 @@ def main():
     rb = bbox_of(base)[2]
     add_path_glyph("uni040A", uni(base, make_bowl(rb - sw, rb - 2 + BOWL_W_CAP, BOWL_TOP_CAP)), a)
     a, _, _, _, _ = donor_geo("њ", True)
-    base = dpath(dcm[ord("н")], sl, sy)
+    base = dpath(dcm[ord("н")], sl, sy_low, dy_low)
     rb = bbox_of(base)[2]
     add_path_glyph("uni045A", uni(base, make_bowl(rb - sw, rb - 2 + BOWL_W_LOW, BOWL_TOP_LOW)), a)
 
@@ -814,7 +921,7 @@ def main():
             continue
         is_lower = 0x0430 <= cp <= 0x044F or cp == 0x0451
         sx = sl if is_lower else sf
-        p = dpath(dname, sx, sy)
+        p = dpath(dname, sx, sy_low if is_lower else sy_cap, dy_low if is_lower else dy_cap)
         pen = TTGlyphPen(None)
         p.draw(pen)
         glyph = pen.glyph()
