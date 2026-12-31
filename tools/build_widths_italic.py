@@ -1,6 +1,6 @@
-import subprocess, pathlib
-ROOT = pathlib.Path("/home/ilja/.hermes/cache/scratch/barlow-cyr-pilot")
-PY = "/home/ilja/.hermes/cache/scratch/ftv/bin/python"
+import os, subprocess, sys, pathlib
+ROOT = pathlib.Path(os.environ.get("BARLOW_CYR_WORK", pathlib.Path(__file__).resolve().parents[1] / "build"))
+PY = os.environ.get("BARLOW_CYR_PY", sys.executable)
 styles = ["Thin","ExtraLight","Light","Regular","Medium","SemiBold","Bold","ExtraBold","Black"]
 def base_it(kind, style):
     pre = "Barlow" if kind == "normal" else "BarlowCondensed"

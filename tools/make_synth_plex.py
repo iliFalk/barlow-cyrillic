@@ -1,11 +1,12 @@
+import os
 import pathops
 from fontTools.ttLib import TTFont
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.pens.recordingPen import DecomposingRecordingPen
 from fontTools.pens.transformPen import TransformPen
 
-SRC = "/home/ilja/.hermes/cache/scratch/IBMPlexSansCondensed-Bold.woff2"
-OUT = "/home/ilja/.hermes/cache/scratch/barlow-cyr-pilot/IBMPlexSansCondensed-{}.ttf"
+SRC = os.environ.get("PLEX_CONDENSED_BOLD", "IBMPlexSansCondensed-Bold.woff2")
+OUT = os.environ.get("PLEX_CONDENSED_OUT", "IBMPlexSansCondensed-{}.ttf")
 CYR_RANGES = [(0x0400, 0x045F), (0x0490, 0x0491), (0x04B0, 0x04B1)]
 
 

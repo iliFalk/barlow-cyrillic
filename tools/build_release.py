@@ -1,5 +1,5 @@
 """Build the release package: 3 widths, upright and italic, 9 weights; TTF (autohinted), OTF, WOFF, WOFF2."""
-import shutil, sys, subprocess
+import os, shutil, sys, subprocess
 from pathlib import Path
 from fontTools.ttLib import TTFont
 from fontTools.fontBuilder import FontBuilder
@@ -7,8 +7,8 @@ from fontTools.pens.t2CharStringPen import T2CharStringPen
 from fontTools.pens.qu2cuPen import Qu2CuPen
 from fontTools.pens.recordingPen import DecomposingRecordingPen
 
-ROOT = Path("/home/ilja/.hermes/cache/scratch/barlow-cyr-pilot")
-DST = Path("/home/ilja/work/barlow-cyrillic")
+DST = Path(__file__).resolve().parents[1]
+ROOT = Path(os.environ.get("BARLOW_CYR_WORK", DST / "build"))
 VERSION = "1.000"
 
 FAMILIES = [

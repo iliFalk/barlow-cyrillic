@@ -5,7 +5,7 @@ from fontTools.ufoLib import UFOWriter
 from fontTools.pens.pointPen import SegmentToPointPen
 from fontTools.pens.recordingPen import DecomposingRecordingPen
 
-REPO = pathlib.Path("/home/ilja/work/barlow-cyrillic")
+REPO = pathlib.Path(__file__).resolve().parents[1]
 OUT = REPO / "sources/ufo"
 
 

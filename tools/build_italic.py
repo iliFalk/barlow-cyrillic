@@ -6,7 +6,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.pens.recordingPen import DecomposingRecordingPen
 
-TOOLS = Path("/home/ilja/work/barlow-cyrillic/tools/build_cyrillic.py")
+TOOLS = Path(__file__).with_name("build_cyrillic.py")
 spec = importlib.util.spec_from_file_location("build_cyrillic", TOOLS)
 bc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bc)

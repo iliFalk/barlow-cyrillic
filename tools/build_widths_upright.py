@@ -1,7 +1,7 @@
-import subprocess, sys, pathlib
-ROOT = pathlib.Path("/home/ilja/.hermes/cache/scratch/barlow-cyr-pilot")
-PY = "/home/ilja/.hermes/cache/scratch/ftv/bin/python"
-SCR = "/home/ilja/.hermes/cache/scratch"
+import os, subprocess, sys, pathlib
+ROOT = pathlib.Path(os.environ.get("BARLOW_CYR_WORK", pathlib.Path(__file__).resolve().parents[1] / "build"))
+PY = os.environ.get("BARLOW_CYR_PY", sys.executable)
+SCR = pathlib.Path(os.environ.get("BARLOW_CYR_SRC", ROOT))
 styles = ["Thin","ExtraLight","Light","Regular","Medium","SemiBold","Bold","ExtraBold","Black"]
 def semi_donor(style):
     if style in ("Thin","ExtraLight","Light"):
