@@ -193,6 +193,147 @@ def set_name(font, name_id, value):
     font["name"].removeNames(nameID=name_id, platformID=1)
 
 
+
+# ---- Cyrillic kerning -------------------------------------------------------
+# Each Cyrillic glyph is mapped to a pair of Latin representatives: the Latin
+# letter whose left-side profile it shares and whose right-side profile it shares.
+# The kern value for a Cyrillic pair is the parent Barlow kern value of the two
+# representative Latin glyphs. Pairs already kerned by the parent are left alone.
+KERN_MAP = {
+    "А": ("A", "A"), "Б": ("P", "T"), "В": ("B", "B"), "Г": ("H", "T"),
+    "Д": ("A", "N"), "Е": ("E", "E"), "Ё": ("E", "E"), "Ж": ("X", "X"),
+    "З": ("S", "S"), "И": ("H", "H"), "Й": ("H", "H"), "К": ("K", "K"),
+    "Л": ("A", "A"), "М": ("M", "M"), "Н": ("H", "H"), "О": ("O", "O"),
+    "П": ("H", "H"), "Р": ("P", "P"), "С": ("C", "C"), "Т": ("T", "T"),
+    "У": ("Y", "Y"), "Ф": ("O", "O"), "Х": ("X", "X"), "Ц": ("H", "L"),
+    "Ч": ("Y", "H"), "Ш": ("H", "H"), "Щ": ("H", "L"), "Ъ": ("H", "O"),
+    "Ы": ("H", "O"), "Ь": ("H", "O"), "Э": ("O", "O"), "Ю": ("H", "O"),
+    "Я": ("O", "R"),
+    "а": ("a", "a"), "б": ("b", "b"), "в": ("l", "o"), "г": ("l", "t"),
+    "д": ("a", "a"), "е": ("e", "e"), "ё": ("e", "e"), "ж": ("x", "x"),
+    "з": ("s", "s"), "и": ("l", "l"), "й": ("l", "l"), "к": ("k", "k"),
+    "л": ("a", "a"), "м": ("m", "m"), "н": ("l", "l"), "о": ("o", "o"),
+    "п": ("l", "l"), "р": ("p", "p"), "с": ("c", "c"), "т": ("t", "t"),
+    "у": ("y", "y"), "ф": ("o", "o"), "х": ("x", "x"), "ц": ("l", "l"),
+    "ч": ("l", "l"), "ш": ("l", "l"), "щ": ("l", "l"), "ъ": ("l", "o"),
+    "ы": ("l", "o"), "ь": ("l", "o"), "э": ("o", "o"), "ю": ("l", "o"),
+    "я": ("o", "a"),
+    "Є": ("O", "C"), "є": ("o", "c"), "І": ("I", "I"), "і": ("i", "i"),
+    "Ї": ("I", "I"), "ї": ("i", "i"), "Ґ": ("H", "T"), "ґ": ("l", "t"),
+    "Ў": ("Y", "Y"), "ў": ("y", "y"), "Ђ": ("H", "O"), "ђ": ("h", "o"),
+    "Ћ": ("H", "O"), "ћ": ("h", "o"), "Љ": ("A", "O"), "љ": ("a", "o"),
+    "Њ": ("H", "O"), "њ": ("l", "o"), "Џ": ("H", "H"), "џ": ("l", "l"),
+    "Ѕ": ("S", "S"), "ѕ": ("s", "s"), "Ј": ("J", "J"), "ј": ("j", "j"),
+    "Ѓ": ("H", "T"), "ѓ": ("l", "t"), "Ќ": ("K", "K"), "ќ": ("k", "k"),
+}
+
+
+def _unwrap_pos(st):
+    return getattr(st, "ExtSubTable", st)
+
+
+def _kern_value(font, g1name, g2name):
+    """Existing parent kern between two glyph names, or None when no rule covers the pair."""
+    gpos = font["GPOS"].table
+    kern_lookups = set()
+    for fr in gpos.FeatureList.FeatureRecord:
+        if fr.FeatureTag == "kern":
+            kern_lookups.update(fr.Feature.LookupListIndex)
+    for li in sorted(kern_lookups):
+        lk = gpos.LookupList.Lookup[li]
+        if lk.LookupType != 2:
+            continue
+        for raw in lk.SubTable:
+            st = _unwrap_pos(raw)
+            if st.Format == 1:
+                cov = st.Coverage.glyphs
+                if g1name not in cov:
+                    continue
+                ps = st.PairSet[cov.index(g1name)]
+                for rec in ps.PairValueRecord:
+                    if rec.SecondGlyph == g2name:
+                        if rec.Value1 is not None and hasattr(rec.Value1, "XAdvance"):
+                            return rec.Value1.XAdvance
+                        return 0
+            elif st.Format == 2:
+                if g1name not in st.Coverage.glyphs:
+                    continue
+                c2 = st.ClassDef2.classDefs
+                if g2name not in c2:
+                    continue
+                k1 = st.ClassDef1.classDefs.get(g1name, 0)
+                k2 = c2.get(g2name, 0)
+                rec = st.Class1Record[k1].Class2Record[k2]
+                if rec.Value1 is not None and hasattr(rec.Value1, "XAdvance"):
+                    return rec.Value1.XAdvance
+                return 0
+    return None
+
+
+def add_cyr_kern(font, gorder):
+    from fontTools.ttLib.tables import otTables as ot
+    gpos = font["GPOS"].table
+    cm = font["cmap"].getBestCmap()
+    reps = {}
+    for ch, (lr, rr) in KERN_MAP.items():
+        g = cm.get(ord(ch))
+        lrep_glyph = cm.get(ord(lr))
+        rrep_glyph = cm.get(ord(rr))
+        if g and lrep_glyph and rrep_glyph:
+            reps[ch] = (g, lrep_glyph, rrep_glyph)
+    pairs = {}
+    for ch1, (g1, l1, r1) in reps.items():
+        for ch2, (g2, l2, r2) in reps.items():
+            if g1 == g2 and ch1 != ch2:
+                pass
+            if _kern_value(font, g1, g2) is not None:
+                continue
+            v = _kern_value(font, r1, l2)
+            if v:
+                pairs.setdefault(g1, {})[g2] = v
+    if not pairs:
+        return 0
+    order = {gn: i for i, gn in enumerate(gorder)}
+    cov_glyphs = sorted(pairs, key=lambda g: order.get(g, 0))
+    sub = ot.PairPos()
+    sub.Format = 1
+    sub.Coverage = ot.Coverage()
+    sub.Coverage.glyphs = cov_glyphs
+    sub.ValueFormat1 = 4
+    sub.ValueFormat2 = 0
+    sub.PairSet = []
+    for g1 in cov_glyphs:
+        ps = ot.PairSet()
+        ps.PairValueRecord = []
+        for g2 in sorted(pairs[g1], key=lambda g: order.get(g, 0)):
+            rec = ot.PairValueRecord()
+            rec.SecondGlyph = g2
+            vr = ot.ValueRecord()
+            vr.XAdvance = pairs[g1][g2]
+            rec.Value1 = vr
+            rec.Value2 = None
+            ps.PairValueRecord.append(rec)
+        ps.PairValueCount = len(ps.PairValueRecord)
+        sub.PairSet.append(ps)
+    sub.PairSetCount = len(sub.PairSet)
+
+    lk = ot.Lookup()
+    lk.LookupType = 2
+    lk.LookupFlag = 8
+    lk.SubTable = [sub]
+    lk.SubTableCount = 1
+    gpos.LookupList.Lookup.append(lk)
+    new_index = len(gpos.LookupList.Lookup) - 1
+    gpos.LookupList.LookupCount = len(gpos.LookupList.Lookup)
+    seen = set()
+    for fr in gpos.FeatureList.FeatureRecord:
+        if fr.FeatureTag == "kern" and id(fr.Feature) not in seen:
+            seen.add(id(fr.Feature))
+            fr.Feature.LookupListIndex.append(new_index)
+            fr.Feature.LookupCount = len(fr.Feature.LookupListIndex)
+    return sum(len(v) for v in pairs.values())
+
+
 def main():
     barlow_path, donor_path, out_path, style = sys.argv[1:5]
     font = TTFont(barlow_path)
@@ -704,8 +845,9 @@ def main():
              "and from IBM Plex Sans Condensed (SIL OFL 1.1) for the remaining letters, scaled to the "
              "Barlow metric and stem. Both fonts SIL OFL 1.1.")
 
+    kpairs = add_cyr_kern(font, gorder)
     font.save(out_path)
-    print("saved", out_path, "added", len(added))
+    print("saved", out_path, "added", len(added), "kern", kpairs)
     w2 = TTFont(out_path)
     w2.flavor = "woff2"
     w2.save(out_path.replace(".ttf", ".woff2"))

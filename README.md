@@ -15,7 +15,7 @@ open specimen-text.html
 
 - `fonts/ttf/`, `fonts/otf/`, `fonts/woff/`, `fonts/woff2/` — `BarlowSemiCondensedCyrillic-{Regular,Medium,SemiBold,Bold}` in four formats (weights 400, 500, 600, 700).
 - `tools/build_cyrillic.py` — the builder (Python, fontTools + skia-pathops, Python 3.14 venv).
-- `specimen.html`, `specimen-text.html`, `specimen-extended.html` — specimens: three-block compare, Latin/Cyrillic pangram page, extended Cyrillic chart.
+- `specimen.html`, `specimen-text.html`, `specimen-extended.html`, `specimen-kerning.html` — specimens: three-block compare, Latin/Cyrillic pangram page, extended Cyrillic chart, kerning pairs with/without.
 - `OFL.txt` (Barlow), `OFL-IBM-Plex-Sans-Condensed.txt` — parent licences.
 - `AUTHORS.txt`, `DESCRIPTION.en_us.html` — attribution and one-paragraph description.
 
@@ -68,7 +68,7 @@ but a distinct name avoids confusion). Licence of the derivative: SIL OFL 1.1.
 - Upright styles only; no italics.
 - Four weights only: 400, 500, 600, 700. Barlow has nine weights (100–900); 100–300 and 800–900 are not built.
 - Semi Condensed width only; Barlow also ships normal and Condensed widths.
-- No Cyrillic kerning: GPOS/GSUB come from the parent and cover Latin pairs; the new Cyrillic glyphs have no kern pairs (issue #2).
+- Cyrillic kerning: a new PairPos lookup carries 1242 pairs for the new Cyrillic glyphs, derived from the parent's Latin kern by left/right side profiles; pairs of shared Latin-glyph letters keep the parent's own values.
 - New glyphs are unhinted (the parent TrueType instructions do not cover them).
 - 21 letters are Plex outlines (list above); they match in width, weight and height, not in drawing.
 - No design sources (UFO/Glyphs); only the build script and the parent binaries are included.
