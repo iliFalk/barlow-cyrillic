@@ -33,6 +33,7 @@ Version 1.000 (`name` table, `head.fontRevision`). Copyright and licence fields 
   к = Barlow k without the ascender.
 - **Weight normalisation:** donor lowercase scales to Barlow x-height and donor caps to cap height with the baseline pinned; the donor stroke is thickened to the Barlow stem `sw` of the weight; multi-stem letters (П Ш Щ Ц) keep an inner gap of at least 0.52 sw; the ы/ь/ъ bowl keeps a 65-unit counter.
 - **Italic:** the Latin and shared glyphs come from Barlow Semi Condensed Italic; all new Cyrillic glyphs are sheared 7° (the Barlow italic angle), advances and sidebearings follow a Latin reference glyph, italic kerning comes from the parent Italic GPOS.
+- **Hinting:** every release TTF is processed by `ttfautohint -n` with defaults, the same pipeline as the parent; all new upright and italic glyphs carry instructions.
 - **IBM Plex Sans Condensed outlines, scaled to the Barlow metric and stem:**
   Д Л Ф Ч · б в д з и й л м н т ч я · Ђ ђ Ћ ћ.
 
@@ -54,10 +55,7 @@ Cap height 700; x-height from Barlow's `o` (509–528).
 
 ## Use
 
-```css
-@font-face { font-family: "Barlow Semi Condensed Cyrillic"; font-weight: 400; font-style: normal; src: url("fonts/woff2/BarlowSemiCondensedCyrillic-Regular.woff2") format("woff2"); }
-@font-face { font-family: "Barlow Semi Condensed Cyrillic"; font-weight: 400; font-style: italic; src: url("fonts/woff2/BarlowSemiCondensedCyrillic-Italic.woff2") format("woff2"); }
-```
+Load the files from `fonts/woff2/` (upright and italic are separate families per file) or install the TTFs from `fonts/ttf/`.
 
 The family is renamed; Barlow's OFL has no Reserved Font Name. Derivative licence: SIL OFL 1.1.
 
@@ -65,7 +63,6 @@ The family is renamed; Barlow's OFL has no Reserved Font Name. Derivative licenc
 
 - Semi Condensed width only; Barlow also ships normal and Condensed widths.
 - Cyrillic kerning: a new PairPos lookup adds Cyrillic pairs derived from the parent's Latin kern by left/right side profiles; shared Latin-glyph pairs keep the parent's values (upright 1235–1287 pairs; italic 539–638 pairs because the parent Italic kern table is smaller).
-- New glyphs are unhinted (the parent TrueType instructions do not cover them).
 - 21 letters are Plex outlines (list above); they match in width, weight and height, not in drawing. For 800/900 the Plex part is Bold thickened by 30/55 units; 100–300 use the native Plex Thin/ExtraLight/Light.
 - No design sources (UFO/Glyphs); only the build script and the parent binaries are included.
 - No EOT and no variable GX fonts (Barlow's repo has both).

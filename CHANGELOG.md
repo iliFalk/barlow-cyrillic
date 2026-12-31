@@ -10,6 +10,8 @@
 - Issue #3 closed.
 - Italic family for all nine weights: Barlow Italic base, new Cyrillic glyphs sheared 7°, reference-glyph sidebearings, italic GPOS kerning.
 - Issue #4 closed.
+- Hinting: all release TTFs pass through ttfautohint -n (defaults, the parent pipeline); new glyphs carry instructions.
+- Issue #5 closed.
 
 ## 1.0 — 2026-12-31
 

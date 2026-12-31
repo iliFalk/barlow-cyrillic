@@ -1,5 +1,5 @@
 """Build the 1.0 release package: fixed metadata, TTF, OTF (CFF), WOFF, WOFF2."""
-import shutil, sys
+import shutil, sys, subprocess
 from pathlib import Path
 from fontTools.ttLib import TTFont
 from fontTools.fontBuilder import FontBuilder
@@ -101,6 +101,10 @@ def main():
         stem = f"BarlowSemiCondensedCyrillic-{style}"
         ttf_out = DST / "fonts/ttf" / f"{stem}.ttf"
         f.save(ttf_out)
+        # autohint every release TTF (matches the parent Barlow hinting pipeline)
+        hint_tmp = ttf_out.with_suffix(".hint.ttf")
+        subprocess.run([sys.executable, "-m", "ttfautohint", "-n", str(ttf_out), str(hint_tmp)], check=True)
+        hint_tmp.replace(ttf_out)
 
         # WOFF and WOFF2 from the release TTF
         wf = TTFont(ttf_out)
