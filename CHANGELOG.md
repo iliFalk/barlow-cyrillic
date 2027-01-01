@@ -1,25 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 — 2026-12-31
 
-- Extended Cyrillic: uk (Є І Ї Ґ), be (Ў), sr/mk (Ђ Ћ Љ Њ Џ Ѕ Ј Ѓ Ќ); lowercase к rebuilt from Barlow k without the ascender.
-- Issue #1 closed.
-- Cyrillic kerning: 1242 new pair rules for the glyphs missing from the parent GPOS (issue #2).
-- Issue #2 closed.
-- Weights 100–900: Thin/ExtraLight/Light from native Barlow and Plex; ExtraBold/Black with Plex Bold donor thickened 30/55; donor stroke matched to Barlow sw, baseline and x-height aligned; ы/ь/ъ counter kept at 800/900; П Ш Щ Ц widened at heavy weights; ц/Ц descender leg restored.
-- Issue #3 closed.
-- Italic family for all nine weights: Barlow Italic base, new Cyrillic glyphs sheared 7°, reference-glyph sidebearings, italic GPOS kerning.
-- Issue #4 closed.
-- Hinting: all release TTFs pass through ttfautohint -n (defaults, the parent pipeline); new glyphs carry instructions.
-- Issue #5 closed.
-- Normal and Condensed widths: Barlow Cyrillic and Barlow Condensed Cyrillic families, upright and italic, all nine weights.
-- Issue #6 closed.
+- First public release: Cyrillic set for Barlow in three widths (Barlow Cyrillic, Barlow Semi Condensed Cyrillic, Barlow Condensed Cyrillic), all nine weights 100–900, upright and italic — 54 styles.
+- Formats: TTF (autohinted), OTF (CFF), WOFF, WOFF2; OFL 1.1 and IBM Plex licence files.
+- Full Cyrillic including extended be/uk/sr/mk letters: Є І Ї Ґ Ў Ђ Ћ Љ Њ Џ Ѕ Ј Ѓ Ќ; lowercase к rebuilt from Barlow k.
+- Cyrillic kerning added to GPOS; weights 100–900; italics; all new glyphs hinted with ttfautohint.
+- Weight and width normalisation: donor stroke matched to Barlow sw, baseline and x-height aligned; heavy multi-stem letters widened; ы/ь/ъ counters kept.
 - UFO3 sources for all 54 styles (`sources/ufo/*.ufoz`), generated from the release TTFs.
-- Issue #7 closed (UFO only; EOT/GX skipped by decision).
-
-## 1.0 — 2026-12-31
-
-- First release: Cyrillic set for Barlow Semi Condensed, weights 400, 500, 600, 700.
-- Formats: TTF, OTF (CFF), WOFF, WOFF2.
-- Fixed name table, version 1.000, OFL and IBM Plex licence files.
-- Specimens: three-font card and Latin/Cyrillic pangram page.
+- Specimens: compare, pangram, extended Cyrillic, kerning, weights, italics, three widths.
+- Known limits: 21 letters use IBM Plex Sans / IBM Plex Sans Condensed outlines; 800/900 use thickened Plex Bold donors; no variable GX, EOT or Glyphs master; UFO sources are outline exports, not interpolation masters.
